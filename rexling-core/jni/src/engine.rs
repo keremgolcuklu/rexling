@@ -1155,7 +1155,7 @@ impl Actor {
             "server_actions": "all",
             "actions": rexling_client_actions(),
         })).await {
-            self.keymap_reply = Some(Box::pin(reply.receive()));
+            self.keymap_reply = Some(Box::pin(reply.receive()) as ProgramTask);
         }
         self.control = Some(control);
         self.phase = "connected".into();self.connection_epoch=self.connection_epoch.wrapping_add(1);
@@ -1400,7 +1400,7 @@ impl Actor {
                         "actions": rexling_client_actions(),
                     })).await
                 {
-                    self.keymap_reply = Some(Box::pin(reply.receive()));
+                    self.keymap_reply = Some(Box::pin(reply.receive()) as ProgramTask);
                 }
             }
             return Ok(());
@@ -1419,7 +1419,7 @@ impl Actor {
                         "error": {"code": "not_supported", "message": "Prompt not supported on this client"},
                     })).await
                 {
-                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()) as ProgramTask);
                 }
             }
             return Ok(());
@@ -1453,7 +1453,7 @@ impl Actor {
                 if let Some(control) = self.control.as_mut()
                     && let Ok(reply) = control.start_call("client.reply", reply_payload).await
                 {
-                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()) as ProgramTask);
                 }
             }
             return Ok(());
@@ -1466,7 +1466,7 @@ impl Actor {
                     "error": {"code": "not_supported", "message": "Cross-server calls are not supported"},
                 })).await
             {
-                self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                self.client_reply_tasks.push_back(Box::pin(reply.receive()) as ProgramTask);
             }
             return Ok(());
         }
@@ -1725,7 +1725,7 @@ impl Actor {
                 }
                 let control = self.control.as_mut().context("not connected")?;
                 let reply = control.start_call("client.action", payload).await?;
-                self.action_replies.push_back((action, Box::pin(reply.receive())));
+                self.action_replies.push_back((action, Box::pin(reply.receive()) as ProgramTask));
             }
             "prompt_reply" => {
                 let call_id = value["call_id"].as_str().context("call_id required")?.to_owned();
@@ -1740,7 +1740,7 @@ impl Actor {
                 if let Some(control) = self.control.as_mut()
                     && let Ok(reply) = control.start_call("client.reply", payload).await
                 {
-                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()) as ProgramTask);
                 }
             }
             "refresh_keymap" => {
@@ -1750,7 +1750,7 @@ impl Actor {
                         "actions": rexling_client_actions(),
                     })).await
                 {
-                    self.keymap_reply = Some(Box::pin(reply.receive()));
+                    self.keymap_reply = Some(Box::pin(reply.receive()) as ProgramTask);
                 }
             }
             "program_resume" => {
