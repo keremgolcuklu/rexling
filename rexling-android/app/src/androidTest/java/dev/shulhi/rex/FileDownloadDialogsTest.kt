@@ -42,6 +42,23 @@ class FileDownloadDialogsTest {
         } finally {scope.cancel()}
     }
 
+    @Test fun openAndShareGateThroughBeforePicker() {
+        val scope=CoroutineScope(Dispatchers.Main)
+        val downloads=FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext,scope)
+        val server=ServerProfile.create("Mac","http://127.0.0.1:1","test")
+        val target=FileDownloadTarget(server,"session:example","block:original","/tmp/report.pdf")
+        var gatedRequests=0
+        try {
+            ui.setContent {MaterialTheme {FileDownloadDialogs(downloads) {gatedRequests++}}}
+            ui.runOnIdle {downloads.offer(target)}
+            ui.onNodeWithText("Open").assertIsDisplayed().performClick()
+            ui.runOnIdle {assertEquals(1,gatedRequests);assertNull(downloads.active)}
+            ui.runOnIdle {downloads.offer(target)}
+            ui.onNodeWithText("Share").assertIsDisplayed().performClick()
+            ui.runOnIdle {assertEquals(2,gatedRequests);assertNull(downloads.active)}
+        } finally {scope.cancel()}
+    }
+
     @Test fun downloadsThroughNativeRexTransportToAnAndroidDocument() {
         val args=InstrumentationRegistry.getArguments()
         val endpoint=args.getString("downloadServer")
