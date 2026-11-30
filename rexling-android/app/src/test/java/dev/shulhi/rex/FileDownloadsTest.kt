@@ -44,7 +44,8 @@ class FileDownloadsTest {
         val second=DownloadFiles.createPreviewFile(cache,"output.log",id="req-2")
         assertEquals("output.log",first.name)
         assertEquals("output.log",second.name)
-        assertTrue(first.parentFile!!.exists())
+        assertTrue(first.isFile)
+        assertTrue(second.isFile)
         assertFalse(first.absolutePath==second.absolutePath)
     }
 

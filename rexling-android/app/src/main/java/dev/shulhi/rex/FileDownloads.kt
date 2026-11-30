@@ -127,7 +127,9 @@ internal object DownloadFiles {
     internal fun createPreviewFile(cacheDir: File,rawName: String,id: String=UUID.randomUUID().toString()): File {
         val folder=File(cacheRoot(cacheDir),id)
         folder.mkdirs()
-        return File(folder,sanitizeFileName(rawName))
+        return File(folder,sanitizeFileName(rawName)).apply {
+            check(createNewFile()) {"Could not create preview file."}
+        }
     }
 
     internal fun pruneCache(cacheDir: File,nowMs: Long=System.currentTimeMillis(),
