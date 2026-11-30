@@ -51,4 +51,26 @@ class CommandPaletteTest {
         assertEquals(setOf(0, 6), CommandPaletteSearch.matchIndices("Split right", "sr"))
         assertEquals(emptySet<Int>(), CommandPaletteSearch.matchIndices("Dracula", "xyz"))
     }
+
+    @Test fun promotesRecentNonDestructiveCommandsOnEmptyQuery() {
+        val recent = listOf("s:forwards", "p:split-r")
+        val results = CommandPaletteSearch.filter(catalog, "", recent)
+        assertEquals(listOf("s:forwards", "p:split-r", "a:paste", "p:split-b"), results.map { it.id })
+        assertEquals(CommandCategory.RECENT, results[0].category)
+        assertEquals(CommandCategory.RECENT, results[1].category)
+        assertEquals(CommandCategory.ACTIONS, results[2].category)
+    }
+
+    @Test fun storesRecentAndCustomCommandsCleanly() {
+        var recent = CommandPaletteStore.recordRecent(emptyList(), "a")
+        recent = CommandPaletteStore.recordRecent(recent, "b")
+        recent = CommandPaletteStore.recordRecent(recent, "a")
+        assertEquals(listOf("a", "b"), CommandPaletteStore.decodeRecent(CommandPaletteStore.encodeRecent(recent)))
+
+        val custom = listOf(
+            CustomPaletteCommand("1", "Git status", "git status", sendEnter = true),
+            CustomPaletteCommand("2", "Compact", "/compact", sendEnter = false),
+        )
+        assertEquals(custom, CommandPaletteStore.decodeCustom(CommandPaletteStore.encodeCustom(custom)))
+    }
 }

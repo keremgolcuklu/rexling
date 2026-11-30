@@ -177,8 +177,12 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var menuFocusSearch by remember {mutableStateOf(false)}
     var terminalSearchOpen by remember {mutableStateOf(false)}
     var tabOverview by remember {mutableStateOf(false)}
+    var customCommandsOpen by remember {mutableStateOf(false)}
+    var paletteRename by remember {mutableStateOf<TerminalRenameTarget?>(null)}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
     val context=LocalContext.current
+    var recentCommands by remember {mutableStateOf(CommandPaletteStore.loadRecent(context))}
+    var customCommands by remember {mutableStateOf(CommandPaletteStore.loadCustom(context))}
     var networkAction by remember {mutableStateOf<(() ->Unit)?>(null)}
     var networkDenied by remember {mutableStateOf<(() ->Unit)?>(null)}
     val localNetwork=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {granted->
@@ -405,7 +409,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
-    val workspaceBackdrop=rememberBackdropCapture(menu || tabOverview || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(menu || tabOverview || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     if(workspaceBackdrop && tiles!=null) DisposableEffect(client) {
         client.setMirrorObscured(true)
         onDispose {client.setMirrorObscured(false)}
@@ -649,13 +653,22 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         val canAttach=controlled && model.images.state==null
         val canMutateSession=ready && displayedSession.isNotBlank()
         val isZoomed=window?.zoomed?.isNotBlank()==true
+        val chosenPlacement=window?.layout?.firstOrNull {it.id==chosen}
+        val chosenFloating=chosenPlacement?.floating==true
+        val tiledCount=window?.tiledPanes().orEmpty().size
         val paletteItems=remember(
             controlled,canAttach,canMutateSession,canTakeControl,client.hasScreen,state.connected,
-            palette.dark,unfoldedFullScreen,multiplePanes,chosenBlock,window,windows,
-            model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,
+            palette.dark,unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
+            model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
         ) {
             buildList {
-                add(CommandPaletteItem("action:find","Find in terminal","Search scrollback output",CommandCategory.ACTIONS,ChromeIcon.SEARCH,listOf("search","grep","scrollback","text"),enabled=client.hasScreen) {terminalSearchOpen=true})
+                for(custom in customCommands) {
+                    add(CommandPaletteItem("custom:${custom.id}",custom.name,custom.command,CommandCategory.CUSTOM,ChromeIcon.ENTER,listOf("custom","snippet",custom.command),enabled=controlled) {
+                        client.paste(custom.command)
+                        if(custom.sendEnter) client.type("\r")
+                    })
+                }
+                add(CommandPaletteItem("action:find","Find in terminal","Search scrollback output",CommandCategory.ACTIONS,ChromeIcon.SEARCH,listOf("search","grep","scrollback","text"),shortcut="Ctrl+Shift+F",enabled=client.hasScreen) {terminalSearchOpen=true})
                 add(CommandPaletteItem("action:image","Insert photo…","Upload image from gallery",CommandCategory.ACTIONS,ChromeIcon.IMAGE,listOf("upload","picture","screenshot"),enabled=canAttach,run=::chooseImage))
                 add(CommandPaletteItem("action:file","Insert file…","Upload any file to active pane",CommandCategory.ACTIONS,ChromeIcon.FILE,listOf("upload","attach"),enabled=canAttach,run=::chooseFile))
                 add(CommandPaletteItem("action:paste","Paste from clipboard","",CommandCategory.ACTIONS,ChromeIcon.PASTE,listOf("clipboard"),enabled=controlled) {pasteClipboard()})
@@ -673,7 +686,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     model.changeAppearance(if(palette.dark) Appearance.LIGHT else Appearance.DARK)
                 })
                 add(CommandPaletteItem("action:refresh","Refresh sessions","",CommandCategory.ACTIONS,ChromeIcon.REFRESH,listOf("reload","sync"),enabled=state.connected) {client.refresh()})
+                add(CommandPaletteItem("action:custom-manage","Manage custom commands…","Add or edit saved quick commands",CommandCategory.ACTIONS,ChromeIcon.EDIT,listOf("custom","snippets","macros")) {customCommandsOpen=true})
 
+                add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
                 add(CommandPaletteItem("pane:new-tab","New tab","",CommandCategory.PANES,ChromeIcon.ADD,listOf("window","terminal"),enabled=canMutateSession) {client.createTab()})
                 if(chosen.isNotBlank()) {
                     add(CommandPaletteItem("pane:split-right","Split right","Open pane beside current",CommandCategory.PANES,ChromeIcon.SPLIT_RIGHT,listOf("horizontal","new pane"),enabled=canMutateSession) {
@@ -681,6 +696,26 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     })
                     add(CommandPaletteItem("pane:split-below","Split below","Open pane under current",CommandCategory.PANES,ChromeIcon.SPLIT_BELOW,listOf("vertical","new pane"),enabled=canMutateSession) {
                         client.createPane(PaneSplit.BELOW,chosen,keepTiled=allowFloatingOverlay && tiles!=null && floating.any {it.id==chosen})
+                    })
+                }
+                if(window!=null && canMutateSession) {
+                    add(CommandPaletteItem("pane:rename-tab","Rename tab",window.label,CommandCategory.PANES,ChromeIcon.EDIT,listOf("title","window")) {
+                        paletteRename=TerminalRenameTarget(window.id,window.id,tab=true,label=window.label)
+                    })
+                }
+                if(window!=null && chosenBlock!=null && canMutateSession) {
+                    add(CommandPaletteItem("pane:rename-pane","Rename pane",paneTitle,CommandCategory.PANES,ChromeIcon.EDIT,listOf("title","block")) {
+                        paletteRename=TerminalRenameTarget(window.id,chosenBlock.id,tab=false,label=chosenBlock.label)
+                    })
+                }
+                if(window!=null && chosen.isNotBlank() && !chosenFloating && tiledCount>1 && canMutateSession) {
+                    add(CommandPaletteItem("pane:float","Float pane","Detach into a floating overlay",CommandCategory.PANES,ChromeIcon.FLOAT,listOf("overlay","window")) {
+                        client.editTerminal(displayedSession,window.id,chosen,"float_pane",focus=true)
+                    })
+                }
+                if(window!=null && chosen.isNotBlank() && chosenFloating && canMutateSession) {
+                    add(CommandPaletteItem("pane:dock","Dock pane","Attach floating pane into layout",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("tile","attach")) {
+                        dockFloatingPane=chosen
                     })
                 }
                 if(unfoldedFullScreen) {
@@ -699,7 +734,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     })
                 }
                 add(CommandPaletteItem("pane:activity","Open Activity","Agent tasks and alerts",CommandCategory.PANES,ChromeIcon.EYE,listOf("agents","status","notifications")) {model.showActivity(true)})
-                add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),enabled=windows.isNotEmpty()) {tabOverview=true})
                 add(CommandPaletteItem("pane:switcher","Manage tabs & panes","Reorder, rename, split, and dock",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("windows","layout","list")) {picker="tabs"})
 
                 windows.forEachIndexed {index,tab->
@@ -788,6 +822,11 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             onDismiss={menu=false;menuFocusSearch=false},
             hazeState=workspaceHaze,
             paletteItems=paletteItems,
+            recentIds=recentCommands,
+            onExecuted={id->
+                recentCommands=CommandPaletteStore.recordRecent(recentCommands,id)
+                CommandPaletteStore.saveRecent(context,recentCommands)
+            },
             autoFocusSearch=menuFocusSearch,
         )
     }
@@ -905,6 +944,16 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     if(appearance) AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,hazeState=workspaceHaze) {appearance=false}
     if(fontPicker) FontSizeDialog(model.fontSizes,tabWidth.first,model::changeFontSize,hazeState=workspaceHaze) {fontPicker=false}
     if(newSession) NewSessionDialog(model.activeServer.label,ready,client::createSession) {newSession=false}
+    if(customCommandsOpen) CustomCommandsSheet(customCommands,{updated->
+        customCommands=updated
+        CommandPaletteStore.saveCustom(context,updated)
+    },hazeState=workspaceHaze) {customCommandsOpen=false}
+    paletteRename?.let {target->
+        TerminalRenameDialog(target,ready,onSave={label->
+            if(target.tab) client.editTerminal(displayedSession,target.window,target.window,"rename_tab",label=label)
+            else client.editTerminal(displayedSession,target.window,target.id,"rename_pane",label=label)
+        },onClose={paletteRename=null})
+    }
 
 }
 

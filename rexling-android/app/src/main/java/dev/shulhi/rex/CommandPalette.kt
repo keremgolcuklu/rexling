@@ -1,15 +1,22 @@
 package dev.shulhi.rex
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 internal enum class CommandCategory(val label: String) {
+    RECENT("Recent"),
+    CUSTOM("Custom"),
     ACTIONS("Actions"),
     PANES("Tabs & Panes"),
     SESSIONS("Sessions"),
@@ -45,17 +59,101 @@ internal data class CommandPaletteItem(
     val category: CommandCategory,
     val icon: ChromeIcon,
     val keywords: List<String> = emptyList(),
+    val shortcut: String = "",
     val enabled: Boolean = true,
     val searchOnly: Boolean = false,
     val destructive: Boolean = false,
     val run: () -> Unit = {},
 )
 
+internal data class CustomPaletteCommand(
+    val id: String,
+    val name: String,
+    val command: String,
+    val sendEnter: Boolean = true,
+)
+
+internal object CommandPaletteStore {
+    private const val PREFS = "rex"
+    private const val KEY_RECENT = "command_palette_recent"
+    private const val KEY_CUSTOM = "command_palette_custom"
+    private const val MAX_RECENT = 4
+
+    internal fun encodeRecent(ids: List<String>): String = JSONArray(ids.take(MAX_RECENT)).toString()
+
+    internal fun decodeRecent(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }.distinct().take(MAX_RECENT)
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun recordRecent(existing: List<String>, id: String): List<String> {
+        if (id.isBlank()) return existing
+        return (listOf(id) + existing.filterNot { it == id }).take(MAX_RECENT)
+    }
+
+    internal fun encodeCustom(commands: List<CustomPaletteCommand>): String =
+        JSONArray().apply {
+            for (c in commands) {
+                put(JSONObject().put("id", c.id).put("name", c.name).put("command", c.command).put("enter", c.sendEnter))
+            }
+        }.toString()
+
+    internal fun decodeCustom(raw: String?): List<CustomPaletteCommand> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.optJSONObject(i) ?: return@List null
+                val name = o.optString("name").trim()
+                val cmd = o.optString("command")
+                if (name.isBlank() || cmd.isBlank()) null
+                else CustomPaletteCommand(
+                    id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    name = name,
+                    command = cmd,
+                    sendEnter = o.optBoolean("enter", true),
+                )
+            }.filterNotNull()
+        }.getOrDefault(emptyList())
+    }
+
+    fun loadRecent(context: Context): List<String> =
+        decodeRecent(context.getSharedPreferences(PREFS, 0).getString(KEY_RECENT, null))
+
+    fun saveRecent(context: Context, ids: List<String>) {
+        context.getSharedPreferences(PREFS, 0).edit().putString(KEY_RECENT, encodeRecent(ids)).apply()
+    }
+
+    fun loadCustom(context: Context): List<CustomPaletteCommand> =
+        decodeCustom(context.getSharedPreferences(PREFS, 0).getString(KEY_CUSTOM, null))
+
+    fun saveCustom(context: Context, commands: List<CustomPaletteCommand>) {
+        context.getSharedPreferences(PREFS, 0).edit().putString(KEY_CUSTOM, encodeCustom(commands)).apply()
+    }
+}
+
 internal object CommandPaletteSearch {
-    internal fun filter(items: List<CommandPaletteItem>, rawQuery: String): List<CommandPaletteItem> {
+    internal fun filter(
+        items: List<CommandPaletteItem>,
+        rawQuery: String,
+        recentIds: List<String> = emptyList(),
+    ): List<CommandPaletteItem> {
         val query = rawQuery.trim()
         val enabled = items.filter { it.enabled }
-        if (query.isEmpty()) return enabled.filterNot { it.searchOnly }
+        if (query.isEmpty()) {
+            val base = enabled.filterNot { it.searchOnly }
+            if (recentIds.isEmpty()) return base
+            val byId = enabled.associateBy { it.id }
+            val recent = recentIds.mapNotNull { id ->
+                byId[id]?.takeUnless { it.destructive }?.copy(category = CommandCategory.RECENT)
+            }
+            if (recent.isEmpty()) return base
+            val used = recent.mapTo(hashSetOf()) { it.id }
+            return recent + base.filterNot { it.id in used }
+        }
         val terms = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (terms.isEmpty()) return enabled.filterNot { it.searchOnly }
         return enabled.mapIndexedNotNull { index, item ->
@@ -265,6 +363,18 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 )
             }
         }
+        if (item.shortcut.isNotBlank()) {
+            Text(
+                item.shortcut,
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceVariant.copy(alpha = .55f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                style = SettingsType.detail.copy(fontSize = 10.sp),
+                fontFamily = MonoUi,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
         if (showCategory) {
             Text(
                 item.category.label,
@@ -276,5 +386,129 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable internal fun CustomCommandsSheet(
+    commands: List<CustomPaletteCommand>,
+    onSave: (List<CustomPaletteCommand>) -> Unit,
+    hazeState: HazeState? = null,
+    onClose: () -> Unit,
+) {
+    var editing by remember { mutableStateOf<CustomPaletteCommand?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    SettingsDrawer(
+        title = "Custom commands",
+        closeDescription = "Close custom commands",
+        onClose = onClose,
+        hazeState = hazeState,
+        subtitle = "Run saved shell or agent commands from the Command Palette",
+        headerActions = {
+            ChromeButton(ChromeIcon.ADD, "Add custom command") { editing = null; adding = true }
+        },
+    ) {
+        val colors = MaterialTheme.colorScheme
+        if (commands.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("No custom commands yet.", style = SettingsType.row)
+                Text(
+                    "Add frequently used commands like /compact, git status, or terminal-browser shortcuts.",
+                    style = SettingsType.detail,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 460.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(commands, key = { it.id }) { item ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceVariant.copy(alpha = .4f))
+                            .clickable(role = Role.Button) { editing = item; adding = true }
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(item.name, style = SettingsType.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                item.command + if (item.sendEnter) " ↵" else "",
+                                style = SettingsType.detail,
+                                fontFamily = MonoUi,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        ChromeButton(ChromeIcon.DELETE, "Delete ${item.name}") {
+                            onSave(commands.filterNot { it.id == item.id })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        val initial = editing
+        var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+        var command by remember(initial) { mutableStateOf(initial?.command.orEmpty()) }
+        var sendEnter by remember(initial) { mutableStateOf(initial?.sendEnter ?: true) }
+        val valid = name.trim().isNotEmpty() && command.isNotEmpty()
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text(if (initial == null) "New custom command" else "Edit custom command") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Name") },
+                        placeholder = { Text("Git status") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = command,
+                        onValueChange = { command = it },
+                        label = { Text("Command text") },
+                        placeholder = { Text("git status") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Press Enter after sending", style = SettingsType.row)
+                        Switch(checked = sendEnter, onCheckedChange = { sendEnter = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    val entry = CustomPaletteCommand(
+                        id = initial?.id ?: UUID.randomUUID().toString(),
+                        name = name.trim(),
+                        command = command,
+                        sendEnter = sendEnter,
+                    )
+                    val updated = if (initial == null) commands + entry
+                    else commands.map { if (it.id == initial.id) entry else it }
+                    onSave(updated)
+                    adding = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { adding = false }) { Text("Cancel") }
+            },
+        )
     }
 }

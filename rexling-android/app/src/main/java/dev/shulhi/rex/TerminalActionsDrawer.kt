@@ -174,12 +174,14 @@ internal data class TerminalDrawerAction(
     showProgramResume: Boolean = false,
     programResume: ProgramResumeStatus? = null,
     paletteItems: List<CommandPaletteItem> = emptyList(),
+    recentIds: List<String> = emptyList(),
+    onExecuted: (String) -> Unit = {},
     autoFocusSearch: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
-    val visibleItems = remember(paletteItems, query) {
-        CommandPaletteSearch.filter(paletteItems, query)
+    val visibleItems = remember(paletteItems, query, recentIds) {
+        CommandPaletteSearch.filter(paletteItems, query, recentIds)
     }
     var selectedIndex by remember(query, visibleItems.size) { mutableIntStateOf(if (searching) 0 else -1) }
     val listState = rememberLazyListState()
@@ -203,7 +205,10 @@ internal data class TerminalDrawerAction(
             onQuery = { query = it },
             onSubmit = {
                 val target = visibleItems.getOrNull(if (selectedIndex in visibleItems.indices) selectedIndex else 0)
-                if (target != null) dispatch(target.run)
+                if (target != null) {
+                    onExecuted(target.id)
+                    dispatch(target.run)
+                }
             },
             onEscape = { if (query.isNotEmpty()) query = "" else dismiss() },
             onMoveSelection = { delta ->
@@ -309,7 +314,10 @@ internal data class TerminalDrawerAction(
                         query = query,
                         selected = index == selectedIndex,
                         showCategory = searching,
-                    ) { dispatch(item.run) }
+                    ) {
+                        onExecuted(item.id)
+                        dispatch(item.run)
+                    }
                 }
             }
         }
