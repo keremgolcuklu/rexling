@@ -580,19 +580,24 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             headerHeightSaved=currentHeaderSavings,headerOverlap=currentHeaderOverlap,
                             squareCorners=squarePaneCorners,extendsUnderNavigation=extendUnderNav,
                             navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
-                        if(showSinglePaneActions && window!=null && singlePane!=null) {
-                            val placement=window.layout.firstOrNull {it.id==singlePane.id}
-                            val tiledCount=window.layout.count {!it.floating}
-                            PaneCornerActions(
-                                Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(6.dp),
-                                enabled=true,onSplit={showSinglePaneActions=false;client.createPane(it,singlePane.id)},
-                                onFloat=if(placement?.floating==false && tiledCount>1) ({
-                                    showSinglePaneActions=false
-                                    client.editTerminal(displayedSession,window.id,singlePane.id,"float_pane")
-                                }) else null,
-                                onDock=if(placement?.floating==true && tiledCount>0) ({showSinglePaneActions=false;dockFloatingPane=singlePane.id}) else null,
-                                onClose={showSinglePaneActions=false;closeTarget=closePaneTarget(singlePane)},
-                            )
+                        if(window!=null && singlePane!=null && !terminalSearchOpen) {
+                            val cornerModifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(6.dp)
+                            if(showSinglePaneActions) {
+                                val placement=window.layout.firstOrNull {it.id==singlePane.id}
+                                val tiledCount=window.layout.count {!it.floating}
+                                PaneCornerActions(
+                                    cornerModifier,
+                                    enabled=true,onSplit={showSinglePaneActions=false;client.createPane(it,singlePane.id)},
+                                    onFloat=if(placement?.floating==false && tiledCount>1) ({
+                                        showSinglePaneActions=false
+                                        client.editTerminal(displayedSession,window.id,singlePane.id,"float_pane")
+                                    }) else null,
+                                    onDock=if(placement?.floating==true && tiledCount>0) ({showSinglePaneActions=false;dockFloatingPane=singlePane.id}) else null,
+                                    onClose={showSinglePaneActions=false;closeTarget=closePaneTarget(singlePane)},
+                                )
+                            } else {
+                                PaneCornerTrigger(cornerModifier) {showSinglePaneActions=true}
+                            }
                         }
                         ConnectionNotice(connectionPhase,model.networkAvailable,client::retryNow,Modifier.align(Alignment.TopCenter).padding(8.dp))
                         val belowPaneControls=if(showSinglePaneActions) Modifier.offset {IntOffset(0,currentHeaderOverlap()+46.dp.roundToPx())} else Modifier

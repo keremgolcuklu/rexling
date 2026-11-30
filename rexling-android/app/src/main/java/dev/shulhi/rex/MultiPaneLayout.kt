@@ -561,6 +561,14 @@ private data class PaneCornerAction(val icon: ChromeIcon,val label: String,val r
     }
 }
 
+/** Subtle always-visible corner handle that expands into [PaneCornerActions] on tap. */
+@Composable
+internal fun PaneCornerTrigger(modifier: Modifier,onClick: ()->Unit) {
+    PaneActionPill(modifier.alpha(.42f)) {
+        ChromeButton(ChromeIcon.SPLIT_RIGHT,"Show pane actions",onClick=onClick)
+    }
+}
+
 /** Pane controls float over the terminal without changing its grid. */
 @Composable private fun PaneActionPill(modifier: Modifier,active: Boolean=false,content: @Composable RowScope.()->Unit) {
     val scheme=MaterialTheme.colorScheme
