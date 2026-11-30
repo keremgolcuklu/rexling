@@ -12,6 +12,7 @@ on:
           - debug
   push:
     branches:
+      - "dev"
       - "feat/**"
 
 permissions:

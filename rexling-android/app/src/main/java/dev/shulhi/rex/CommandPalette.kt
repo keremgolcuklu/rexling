@@ -47,6 +47,7 @@ internal data class CommandPaletteItem(
     val keywords: List<String> = emptyList(),
     val enabled: Boolean = true,
     val searchOnly: Boolean = false,
+    val destructive: Boolean = false,
     val run: () -> Unit = {},
 )
 
@@ -223,11 +224,18 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
     item: CommandPaletteItem,
     query: String = "",
     selected: Boolean = false,
+    showCategory: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     val bg = if (selected) colors.primary.copy(alpha = .14f) else Color.Transparent
+    val iconTint = when {
+        item.destructive -> colors.error
+        selected -> colors.primary
+        else -> colors.onSurfaceVariant
+    }
+    val titleColor = if (item.destructive) colors.error else colors.onSurface
     Row(
         Modifier.fillMaxWidth()
             .clip(shape)
@@ -238,12 +246,12 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChromeSymbol(item.icon, Modifier.size(18.dp), if (selected) colors.primary else colors.onSurfaceVariant)
+        ChromeSymbol(item.icon, Modifier.size(18.dp), iconTint)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 highlightedText(item.title, query, colors.primary),
                 style = SettingsType.row,
-                color = colors.onSurface,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -257,14 +265,16 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 )
             }
         }
-        Text(
-            item.category.label,
-            Modifier.clip(RoundedCornerShape(6.dp))
-                .background(colors.surfaceVariant.copy(alpha = .45f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            style = SettingsType.detail,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-        )
+        if (showCategory) {
+            Text(
+                item.category.label,
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceVariant.copy(alpha = .45f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                style = SettingsType.detail,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }

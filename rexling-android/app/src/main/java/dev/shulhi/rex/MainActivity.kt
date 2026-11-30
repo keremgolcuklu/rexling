@@ -683,7 +683,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     })
                 }
                 if(chosenBlock!=null && ready) {
-                    add(CommandPaletteItem("pane:close","Close pane",paneTitle,CommandCategory.PANES,ChromeIcon.CLOSE,listOf("kill","remove")) {
+                    add(CommandPaletteItem("pane:close","Close pane",paneTitle,CommandCategory.PANES,ChromeIcon.CLOSE,listOf("kill","remove"),destructive=true) {
                         closeTarget=closePaneTarget(chosenBlock)
                     })
                 }
