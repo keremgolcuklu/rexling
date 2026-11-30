@@ -40,6 +40,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -166,6 +174,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var alerts by remember {mutableStateOf(false)}
     var closeTarget by remember {mutableStateOf<TerminalCloseTarget?>(null)}
     var fontPicker by remember {mutableStateOf(false)}
+    var commandPalette by remember {mutableStateOf(false)}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
     val context=LocalContext.current
     var networkAction by remember {mutableStateOf<(() ->Unit)?>(null)}
@@ -367,9 +376,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     // A modal drawer holds window focus until it closes. Keep the keyboard request until the terminal can receive it.
     val windowFocused=LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,windowFocused) {
+    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,commandPalette,windowFocused) {
         val view=terminalView
-        if(windowFocused && !menu && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
+        if(windowFocused && !menu && !commandPalette && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
             view.keyboard()
             client.keyboardShown()
         }
@@ -377,7 +386,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
-    val workspaceBackdrop=rememberBackdropCapture(menu || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(menu || commandPalette || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     if(workspaceBackdrop && tiles!=null) DisposableEffect(client) {
         client.setMirrorObscured(true)
         onDispose {client.setMirrorObscured(false)}
@@ -389,7 +398,12 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         (topCutout!=null || WindowInsets.displayCutout.getTop(keyboardDensity)<=immersiveTop.getTop(keyboardDensity))) {
         safety.only(WindowInsetsSides.Horizontal).union(immersiveTop)
     } else safety.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)
-    Surface(Modifier.fillMaxSize().then(if(workspaceBackdrop) Modifier.hazeSource(workspaceHaze) else Modifier),color=MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize().onPreviewKeyEvent {event->
+        if(event.type==KeyEventType.KeyDown && event.key==Key.P && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed)) {
+            commandPalette=!commandPalette
+            true
+        } else false
+    }.then(if(workspaceBackdrop) Modifier.hazeSource(workspaceHaze) else Modifier),color=MaterialTheme.colorScheme.background) {
         // The bottom navigation inset (the gesture handle) is left to the lowest element, so it can
         // extend its background to the screen edge. imePadding consumes the keyboard first, so
         // that element's navigation padding shrinks to nothing as the keyboard opens.
@@ -402,7 +416,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 alwaysCompact=compactHeaderMode==CompactHeaderMode.ALWAYS,
                 onHeaderHeightSaved={headerHeightSaved[0]=it},headerHaze=headerHaze.takeIf {captureHeaderBackdrop},onHeaderOverlap={headerOverlap[0]=it},
                 iconSlotWidth=headerIconSlot,topCutout=topCutout,modifier=Modifier.zIndex(1f),menu={
-                    ChromeButton(ChromeIcon.MORE,"Terminal menu") {menu=true}
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        ChromeButton(ChromeIcon.SEARCH,"Command palette") {commandPalette=true}
+                        ChromeButton(ChromeIcon.MORE,"Terminal menu") {menu=true}
+                    }
                 })
             Box(Modifier.weight(1f).fillMaxWidth()
                 .then(if(keyboardHeader) Modifier.underWorkspaceHeader(currentHeaderOverlap) else Modifier)
@@ -736,6 +753,107 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     if(appearance) AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,hazeState=workspaceHaze) {appearance=false}
     if(fontPicker) FontSizeDialog(model.fontSizes,tabWidth.first,model::changeFontSize,hazeState=workspaceHaze) {fontPicker=false}
     if(newSession) NewSessionDialog(model.activeServer.label,ready,client::createSession) {newSession=false}
+    if(commandPalette) {
+        val canAttach=controlled && model.images.state==null
+        val canMutateSession=ready && displayedSession.isNotBlank()
+        val canTakeControl=ready && client.hasScreen
+        val isZoomed=window?.zoomed?.isNotBlank()==true
+        val paletteItems=remember(
+            controlled,canAttach,canMutateSession,canTakeControl,client.hasScreen,state.connected,
+            palette.dark,unfoldedFullScreen,multiplePanes,chosenBlock,window,windows,
+            model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,
+        ) {
+            buildList {
+                add(CommandPaletteItem("action:image","Insert photo…","Upload image from gallery",CommandCategory.ACTIONS,ChromeIcon.IMAGE,listOf("upload","picture","screenshot"),enabled=canAttach,run=::chooseImage))
+                add(CommandPaletteItem("action:file","Insert file…","Upload any file to active pane",CommandCategory.ACTIONS,ChromeIcon.FILE,listOf("upload","attach"),enabled=canAttach,run=::chooseFile))
+                add(CommandPaletteItem("action:paste","Paste from clipboard","",CommandCategory.ACTIONS,ChromeIcon.PASTE,listOf("clipboard"),enabled=controlled) {pasteClipboard()})
+                add(CommandPaletteItem("action:copy-viewport","Copy viewport","Copy visible terminal text",CommandCategory.ACTIONS,ChromeIcon.COPY,listOf("clipboard","text"),enabled=client.hasScreen) {
+                    client.terminal.value?.let {screen->
+                        (getClipboard(context) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Rex terminal",screen.plainText()))
+                    }
+                })
+                if(canTakeControl) {
+                    add(CommandPaletteItem("action:ownership",if(controlled) "Release control" else "Take control","",CommandCategory.ACTIONS,ChromeIcon.POINTER,listOf("focus","resize","owner")) {
+                        if(controlled) client.releaseControl() else client.takeControl()
+                    })
+                }
+                add(CommandPaletteItem("action:toggle-theme",if(palette.dark) "Switch to Light theme" else "Switch to Dark theme","",CommandCategory.ACTIONS,if(palette.dark) ChromeIcon.SUN else ChromeIcon.MOON,listOf("appearance","color","mode")) {
+                    model.changeAppearance(if(palette.dark) Appearance.LIGHT else Appearance.DARK)
+                })
+                add(CommandPaletteItem("action:refresh","Refresh sessions","",CommandCategory.ACTIONS,ChromeIcon.REFRESH,listOf("reload","sync"),enabled=state.connected) {client.refresh()})
+
+                add(CommandPaletteItem("pane:new-tab","New tab","",CommandCategory.PANES,ChromeIcon.ADD,listOf("window","terminal"),enabled=canMutateSession) {client.createTab()})
+                if(chosen.isNotBlank()) {
+                    add(CommandPaletteItem("pane:split-right","Split right","Open pane beside current",CommandCategory.PANES,ChromeIcon.SPLIT_RIGHT,listOf("horizontal","new pane"),enabled=canMutateSession) {
+                        client.createPane(PaneSplit.RIGHT,chosen,keepTiled=allowFloatingOverlay && tiles!=null && floating.any {it.id==chosen})
+                    })
+                    add(CommandPaletteItem("pane:split-below","Split below","Open pane under current",CommandCategory.PANES,ChromeIcon.SPLIT_BELOW,listOf("vertical","new pane"),enabled=canMutateSession) {
+                        client.createPane(PaneSplit.BELOW,chosen,keepTiled=allowFloatingOverlay && tiles!=null && floating.any {it.id==chosen})
+                    })
+                }
+                if(unfoldedFullScreen) {
+                    add(CommandPaletteItem("pane:layout-mode",if(multiplePanes) "Switch to Single pane" else "Switch to Multiple panes","",CommandCategory.PANES,if(multiplePanes) ChromeIcon.ZOOM else ChromeIcon.SPLIT,listOf("grid","tiled")) {
+                        model.changePaneLayout(paneOrientation,!multiplePanes)
+                    })
+                }
+                if(chosen.isNotBlank() && (isZoomed || (tiles!=null && tiles.size>1))) {
+                    add(CommandPaletteItem("pane:zoom",if(isZoomed) "Unzoom pane" else "Zoom pane","",CommandCategory.PANES,if(isZoomed) ChromeIcon.UNZOOM else ChromeIcon.ZOOM,listOf("fullscreen","maximize"),enabled=canMutateSession) {
+                        client.zoom(chosen,!isZoomed)
+                    })
+                }
+                if(chosenBlock!=null && ready) {
+                    add(CommandPaletteItem("pane:close","Close pane",paneTitle,CommandCategory.PANES,ChromeIcon.CLOSE,listOf("kill","remove")) {
+                        closeTarget=closePaneTarget(chosenBlock)
+                    })
+                }
+                add(CommandPaletteItem("pane:activity","Open Activity","Agent tasks and alerts",CommandCategory.PANES,ChromeIcon.EYE,listOf("agents","status","notifications")) {model.showActivity(true)})
+                add(CommandPaletteItem("pane:switcher","Browse tabs & panes","",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("windows","layout")) {picker="tabs"})
+
+                windows.forEachIndexed {index,tab->
+                    if(tab.id!=window?.id) {
+                        val title=tab.label.ifBlank {"Tab ${index+1}"}
+                        add(CommandPaletteItem("tab:${tab.id}","Switch to $title","${tab.blocks.size} pane${if(tab.blocks.size==1) "" else "s"}",CommandCategory.PANES,ChromeIcon.TAB,listOf("window",title)) {
+                            client.selectWindow(tab.id)
+                        })
+                    }
+                }
+
+                add(CommandPaletteItem("session:new","New session",model.activeServer.label,CommandCategory.SESSIONS,ChromeIcon.ADD,listOf("create"),enabled=ready) {newSession=true})
+                if(model.lastSessionKey.isNotBlank() && model.lastSessionKey!=currentSessionKey) {
+                    add(CommandPaletteItem("session:last","Jump to previous session","",CommandCategory.SESSIONS,ChromeIcon.SESSIONS,listOf("back","recent")) {model.jumpLastSession()})
+                }
+                for(target in model.sessionTargets) {
+                    if(target.key!=currentSessionKey) {
+                        add(CommandPaletteItem("session:${target.key}",target.session.label,target.server.label,CommandCategory.SESSIONS,ChromeIcon.SESSIONS,listOf("switch",target.server.label)) {
+                            model.selectSessionTarget(target.key)
+                        })
+                    }
+                }
+
+                add(CommandPaletteItem("settings:forwards","Port forwarding","Open and manage TCP tunnels",CommandCategory.SETTINGS,ChromeIcon.SERVER,listOf("tunnel","localhost","ports")) {forwards=true})
+                add(CommandPaletteItem("settings:servers","Servers","${model.connectedCount} connected",CommandCategory.SETTINGS,ChromeIcon.SERVER,listOf("hosts","connect","add")) {servers=true})
+                add(CommandPaletteItem("settings:preferences","Preferences","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("config","options")) {preferencesOpen=true})
+                add(CommandPaletteItem("settings:appearance","Appearance & themes","",CommandCategory.SETTINGS,ChromeIcon.SUN,listOf("color","dark","light")) {appearance=true})
+                add(CommandPaletteItem("settings:font","Font size","",CommandCategory.SETTINGS,ChromeIcon.EDIT,listOf("text","size","zoom")) {fontPicker=true})
+                add(CommandPaletteItem("settings:network","Network & Tailscale","",CommandCategory.SETTINGS,ChromeIcon.SERVER,listOf("headscale","vpn")) {networkSettings=true})
+                add(CommandPaletteItem("settings:ssh-keys","SSH keys","",CommandCategory.SETTINGS,ChromeIcon.FILE,listOf("private key","auth")) {sshKeysSettings=true})
+                add(CommandPaletteItem("settings:toolbar","Keyboard toolbar","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keys","buttons")) {toolbarSettings=true})
+                add(CommandPaletteItem("settings:ctrl-shortcuts","Ctrl shortcut buttons","",CommandCategory.SETTINGS,ChromeIcon.CONTROL,listOf("keys","macros")) {controlSettings=true})
+                add(CommandPaletteItem("settings:neovim","Neovim shortcuts","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("vim","wheel","radial")) {neovimSettings=true})
+                add(CommandPaletteItem("settings:alerts","Background alerts","",CommandCategory.SETTINGS,ChromeIcon.EYE,listOf("notifications")) {alerts=true})
+                add(CommandPaletteItem("settings:about","About Rexling","",CommandCategory.SETTINGS,ChromeIcon.MORE,listOf("version","build")) {about=true})
+
+                for(theme in model.themes) {
+                    val mode=if(theme.terminal.dark) "Dark theme" else "Light theme"
+                    add(CommandPaletteItem("theme:${theme.id}",theme.name,mode,CommandCategory.THEMES,if(theme.terminal.dark) ChromeIcon.MOON else ChromeIcon.SUN,listOf("theme","color",if(theme.terminal.dark) "dark" else "light"),searchOnly=true) {
+                        model.chooseTheme(theme.id)
+                        model.changeAppearance(if(theme.terminal.dark) Appearance.DARK else Appearance.LIGHT)
+                    })
+                }
+            }
+        }
+        CommandPaletteSheet(paletteItems,hazeState=workspaceHaze) {commandPalette=false}
+    }
 
 }
 
