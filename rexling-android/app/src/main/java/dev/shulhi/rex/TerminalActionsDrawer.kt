@@ -288,11 +288,6 @@ internal data class TerminalDrawerAction(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                if (!searching && showProgramResume) {
-                    item(key = "info:program-resume") {
-                        ProgramResumeRow(programResume)
-                    }
-                }
                 itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
                     val showHeader = !searching && (index == 0 || visibleItems[index - 1].category != item.category)
                     if (showHeader) {
@@ -301,7 +296,7 @@ internal data class TerminalDrawerAction(
                             Modifier.padding(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = if (index == 0 && !showProgramResume) 2.dp else 10.dp,
+                                top = if (index == 0) 2.dp else 10.dp,
                                 bottom = 4.dp,
                             ),
                             style = SettingsType.detail.copy(letterSpacing = .6.sp),
@@ -317,6 +312,15 @@ internal data class TerminalDrawerAction(
                     ) {
                         onExecuted(item.id)
                         dispatch(item.run)
+                    }
+                }
+                if (!searching && showProgramResume) {
+                    item(key = "info:program-resume") {
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            color = colors.onSurface.copy(alpha = .08f),
+                        )
+                        ProgramResumeRow(programResume)
                     }
                 }
             }

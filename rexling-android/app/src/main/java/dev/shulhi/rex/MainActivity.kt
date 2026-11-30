@@ -554,7 +554,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 else PortForwards.notice="Wait for this pane to connect before forwarding its link."
                             }
                         }
-                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || terminalSearchOpen || model.images.state!=null
+                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || terminalSearchOpen || activeTerminalNotification!=null || model.images.state!=null
                         if(carouselBlocks.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             Text("Floating panes minimized",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -580,7 +580,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             headerHeightSaved=currentHeaderSavings,headerOverlap=currentHeaderOverlap,
                             squareCorners=squarePaneCorners,extendsUnderNavigation=extendUnderNav,
                             navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
-                        if(window!=null && singlePane!=null && !terminalSearchOpen) {
+                        if(window!=null && singlePane!=null && !terminalSearchOpen && activeTerminalNotification==null) {
                             val cornerModifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(6.dp)
                             if(showSinglePaneActions) {
                                 val placement=window.layout.firstOrNull {it.id==singlePane.id}
@@ -646,25 +646,21 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         }},
                     ) {Text(if(close.tab) "Tab closed" else "Pane closed")}
                 }
-                activeTerminalNotification?.takeIf {!paneObscured}?.let {notif->
-                    val isDifferentTarget=notif.session.isNotBlank() && (notif.session!=displayedSession || (notif.block.isNotBlank() && notif.block!=chosen))
-                    Snackbar(
-                        modifier=Modifier.align(Alignment.BottomCenter).widthIn(max=420.dp).padding(horizontal=12.dp)
-                            .padding(bottom=if(tabLayout.side) 62.dp else 110.dp),
-                        action=if(isDifferentTarget) ({
-                            TextButton(onClick={
-                                client.openPane(notif.session,notif.block)
-                                activeTerminalNotification=null
-                            },colors=ButtonDefaults.textButtonColors(contentColor=SnackbarDefaults.actionColor)) {Text("Open")}
-                        }) else null,
-                        dismissAction={IconButton(onClick={activeTerminalNotification=null},
-                            modifier=Modifier.semantics {contentDescription="Dismiss notification"}) {
-                            ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),LocalContentColor.current)
-                        }},
-                    ) {
-                        Text(notif.summary,maxLines=2,overflow=TextOverflow.Ellipsis)
-                    }
-                }
+                val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
+                val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&
+                    (visibleNotification.session!=displayedSession || (visibleNotification.block.isNotBlank() && visibleNotification.block!=chosen))
+                TerminalNotificationBanner(
+                    notification=visibleNotification,
+                    serverLabel=model.activeServer.label,
+                    canOpen=canOpenNotification,
+                    onOpen={
+                        visibleNotification?.let {client.openPane(it.session,it.block)}
+                        activeTerminalNotification=null
+                    },
+                    onDismiss={activeTerminalNotification=null},
+                    hazeState=terminalHaze,
+                    modifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(horizontal=12.dp,vertical=10.dp),
+                )
                 if(terminalSearchOpen && client.hasScreen) {
                     TerminalSearchBar(
                         search=state.search?.takeIf {it.block==chosen},
