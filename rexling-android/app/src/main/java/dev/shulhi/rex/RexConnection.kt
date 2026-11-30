@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import androidx.core.content.edit
 
@@ -656,6 +657,23 @@ internal class RexConnection(application: Application, private val scope: Corout
         command("search","block" to state.value.selectedBlock,"query" to query,"caseSensitive" to caseSensitive,"step" to step)
     }
     fun clearSearch() {command("search","query" to "")}
+    fun runRexAction(action: String,origin: String="palette",argsJson: String?=null) {
+        val trimmed=action.trim()
+        if(trimmed.isEmpty()) return
+        val args=argsJson?.let {runCatching {JSONObject(it)}.getOrNull()}
+        if(args!=null) command("rex_action","action" to trimmed,"origin" to origin,"args" to args)
+        else command("rex_action","action" to trimmed,"origin" to origin)
+    }
+    fun replyPromptText(callId: String,text: String) {
+        command("prompt_reply","call_id" to callId,"result" to JSONObject().put("text",text))
+    }
+    fun replyPromptIds(callId: String,ids: List<String>) {
+        command("prompt_reply","call_id" to callId,"result" to JSONObject().put("ids",JSONArray(ids)))
+    }
+    fun replyPromptCancelled(callId: String) {
+        command("prompt_reply","call_id" to callId,"result" to JSONObject().put("cancelled",true))
+    }
+    fun refreshKeymap() {command("refresh_keymap")}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     internal fun scrollMirror(session: String,window: String,block: String,lines: Int,bottom: Boolean=false) {
         val current=mirrorScrollTarget(session,window,block) ?: return

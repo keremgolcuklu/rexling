@@ -44,6 +44,7 @@ import java.util.UUID
 
 internal enum class CommandCategory(val label: String) {
     RECENT("Recent"),
+    REX("Rex Actions"),
     CUSTOM("Custom"),
     ACTIONS("Actions"),
     PANES("Tabs & Panes"),
@@ -265,6 +266,7 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
     onSubmit: () -> Unit,
     onEscape: () -> Unit,
     onMoveSelection: (Int) -> Unit = {},
+    placeholder: String = "Search commands, sessions, themes…",
     trailing: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -300,7 +302,7 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
-                            "Search commands, sessions, themes…",
+                            placeholder,
                             style = searchStyle,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,

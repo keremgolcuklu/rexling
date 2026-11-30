@@ -17,6 +17,33 @@ use std::{
 use tokio::sync::mpsc;
 use crate::input_queue::{Commands,Target,is_input};
 
+fn rexling_client_actions() -> Value {
+    json!([
+        {"name": "pane.split_right", "kind": "client", "title": "Split Pane Right", "category": "Pane"},
+        {"name": "pane.split_below", "kind": "client", "title": "Split Pane Below", "category": "Pane"},
+        {"name": "pane.close", "kind": "client", "title": "Close Pane", "category": "Pane"},
+        {"name": "tab.new", "kind": "client", "title": "New Tab", "category": "Tab"},
+        {"name": "tab.close", "kind": "client", "title": "Close Tab", "category": "Tab"},
+        {"name": "palette.open", "kind": "client", "title": "Open Command Palette", "category": "App"},
+        {"name": "search.open", "kind": "client", "title": "Find in Terminal", "category": "Pane"},
+        {"name": "tabs.overview", "kind": "client", "title": "Tab Overview", "category": "Tab"},
+    ])
+}
+
+fn is_supported_client_action(name: &str) -> bool {
+    matches!(
+        name,
+        "pane.split_right"
+            | "pane.split_below"
+            | "pane.close"
+            | "tab.new"
+            | "tab.close"
+            | "palette.open"
+            | "search.open"
+            | "tabs.overview"
+    )
+}
+
 pub struct Shared {
     pub revision: u64,
     pub json: String,
@@ -445,6 +472,17 @@ struct Actor {
     clipboard: Value,
     terminal_notification_serial: u64,
     terminal_notifications: VecDeque<Value>,
+    keymap_hash: String,
+    keymap_reply: Option<ProgramTask>,
+    rex_actions: Value,
+    rex_bindings: Value,
+    action_replies: VecDeque<(String, ProgramTask)>,
+    client_reply_tasks: VecDeque<ProgramTask>,
+    pending_prompts: VecDeque<Value>,
+    client_action_serial: u64,
+    client_action_events: VecDeque<Value>,
+    action_notice_serial: u64,
+    action_notice: Value,
     sessions: Value,
     windows: Value,
     screen: Option<Arc<Frame>>,
@@ -535,6 +573,17 @@ impl Actor {
             clipboard_serial: 0,clipboard: Value::Null,
             terminal_notification_serial: 0,
             terminal_notifications: VecDeque::new(),
+            keymap_hash: String::new(),
+            keymap_reply: None,
+            rex_actions: json!([]),
+            rex_bindings: json!([]),
+            action_replies: VecDeque::new(),
+            client_reply_tasks: VecDeque::new(),
+            pending_prompts: VecDeque::new(),
+            client_action_serial: 0,
+            client_action_events: VecDeque::new(),
+            action_notice_serial: 0,
+            action_notice: Value::Null,
             sessions: json!([]),
             windows: json!([]),
             screen: None,
@@ -612,6 +661,11 @@ impl Actor {
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "undoClose":self.undo_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "terminalNotifications":self.terminal_notifications,
+                "rexActions":self.rex_actions,
+                "rexBindings":self.rex_bindings,
+                "activePrompt":self.pending_prompts.front().cloned().unwrap_or(Value::Null),
+                "clientActions":self.client_action_events,
+                "actionNotice":self.action_notice,
                 "search":search,
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog,"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
@@ -690,7 +744,7 @@ impl Actor {
                     // sliding locally and runs out of overscan rows while it waits for this frame.
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
                     if matches!(value["type"].as_str(),Some("connect"|"retry"|"network"|"resume"|"activity")) {maintenance_at=tokio::time::Instant::now();}
-                    if value["type"]=="network" {
+                    if matches!(value["type"].as_str(),Some("network"|"rex_action"|"prompt_reply"|"refresh_keymap")) {
                         self.execute_command(value).await;
                     } else if matches!(value["type"].as_str(),Some("monitor"|"connect"|"disconnect"|"pause"|"retry")) {
                         self.commands.clear();self.execute_command(value).await;
@@ -719,6 +773,57 @@ impl Actor {
                         self.server_version = version.trim().chars().filter(|c| !c.is_control()).take(100).collect();
                         self.publish();
                     }
+                },
+                result=async {match &mut self.keymap_reply {
+                    Some(reply)=>reply.await,None=>pending().await
+                }}=>{
+                    self.keymap_reply = None;
+                    if let Ok(keymap) = result {
+                        self.keymap_hash = keymap["config"]["hash"].as_str().unwrap_or("").to_owned();
+                        self.rex_actions = keymap["actions"].as_array().cloned().map(Value::Array).unwrap_or_else(|| json!([]));
+                        self.rex_bindings = keymap["bindings"].as_array().cloned().map(Value::Array).unwrap_or_else(|| json!([]));
+                        self.publish();
+                    }
+                },
+                result=async {match self.action_replies.front_mut() {
+                    Some((_, reply))=>reply.await,None=>pending().await
+                }}=>{
+                    let (action_name, _) = self.action_replies.pop_front().unwrap();
+                    match result {
+                        Ok(val) => {
+                            if let Some(items) = val["client_actions"].as_array() {
+                                let mut pushed = false;
+                                for item in items {
+                                    if let Some(act) = item["action"].as_str() && is_supported_client_action(act) {
+                                        self.client_action_serial += 1;
+                                        if self.client_action_events.len() >= 16 { self.client_action_events.pop_front(); }
+                                        self.client_action_events.push_back(json!({
+                                            "serial": self.client_action_serial,
+                                            "action": act,
+                                            "args": item["args"],
+                                        }));
+                                        pushed = true;
+                                    }
+                                }
+                                if pushed { self.publish(); }
+                            }
+                        }
+                        Err(err) => {
+                            self.action_notice_serial += 1;
+                            self.action_notice = json!({
+                                "serial": self.action_notice_serial,
+                                "action": action_name,
+                                "ok": false,
+                                "message": err.to_string(),
+                            });
+                            self.publish();
+                        }
+                    }
+                },
+                _=async {match self.client_reply_tasks.front_mut() {
+                    Some(reply)=>reply.await,None=>pending().await
+                }}=>{
+                    let _ = self.client_reply_tasks.pop_front();
                 },
                 result=async {match self.program_resume.as_mut().and_then(|watch| watch.initial.as_mut()) {
                     Some(task)=>task.await,None=>pending().await
@@ -947,6 +1052,9 @@ impl Actor {
         self.retained_floating=None;
         self.mirror.clear();
         self.progress_reports.clear();self.terminal_notifications.clear();self.activity_dirty=true;
+        self.keymap_hash.clear();self.keymap_reply=None;self.rex_actions=json!([]);self.rex_bindings=json!([]);
+        self.action_replies.clear();self.client_reply_tasks.clear();self.pending_prompts.clear();
+        self.client_action_events.clear();self.action_notice=Value::Null;
         self.commands.clear();self.input_acks.clear();
         self.connect_task=None;self.other_owner=false;
         self.preview_task = None;
@@ -1042,6 +1150,12 @@ impl Actor {
         // Version is supplementary metadata. Don't wait for it before opening a pane.
         if !self.monitoring && let Ok(reply) = control.start_call("server.version", json!({})).await {
             self.server_version_reply = Some(Box::pin(reply.receive()));
+        }
+        if !self.monitoring && let Ok(reply) = control.start_call("client.keymap", json!({
+            "server_actions": "all",
+            "actions": rexling_client_actions(),
+        })).await {
+            self.keymap_reply = Some(Box::pin(reply.receive()));
         }
         self.control = Some(control);
         self.phase = "connected".into();self.connection_epoch=self.connection_epoch.wrapping_add(1);
@@ -1276,6 +1390,86 @@ impl Actor {
     }
     async fn event(&mut self, event: Value) -> Result<()> {
         let event = &event["payload"];
+        if event["type"] == "keymap_changed" {
+            if !self.monitoring {
+                let hash = event["payload"]["hash"].as_str().unwrap_or("");
+                if (hash.is_empty() || hash != self.keymap_hash)
+                    && let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control.start_call("client.keymap", json!({
+                        "server_actions": "all",
+                        "actions": rexling_client_actions(),
+                    })).await
+                {
+                    self.keymap_reply = Some(Box::pin(reply.receive()));
+                }
+            }
+            return Ok(());
+        }
+        if event["type"] == "client_prompt_requested" {
+            let p = &event["payload"];
+            let call_id = p["call_id"].as_str().unwrap_or("");
+            let kind = p["prompt"]["kind"].as_str().unwrap_or("");
+            if !call_id.is_empty() {
+                if !self.monitoring && matches!(kind, "input" | "pick") {
+                    self.pending_prompts.push_back(p.clone());
+                    self.publish();
+                } else if let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control.start_call("client.reply", json!({
+                        "call_id": call_id,
+                        "error": {"code": "not_supported", "message": "Prompt not supported on this client"},
+                    })).await
+                {
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                }
+            }
+            return Ok(());
+        }
+        if event["type"] == "client_prompt_ended" {
+            if let Some(call_id) = event["payload"]["call_id"].as_str() {
+                let before = self.pending_prompts.len();
+                self.pending_prompts.retain(|p| p["call_id"].as_str() != Some(call_id));
+                if self.pending_prompts.len() != before { self.publish(); }
+            }
+            return Ok(());
+        }
+        if event["type"] == "client_perform_requested" {
+            let p = &event["payload"];
+            let call_id = p["call_id"].as_str().unwrap_or("");
+            let action = p["action"].as_str().unwrap_or("");
+            if !call_id.is_empty() {
+                let reply_payload = if !self.monitoring && is_supported_client_action(action) {
+                    self.client_action_serial += 1;
+                    if self.client_action_events.len() >= 16 { self.client_action_events.pop_front(); }
+                    self.client_action_events.push_back(json!({
+                        "serial": self.client_action_serial,
+                        "action": action,
+                        "args": p["args"],
+                    }));
+                    self.publish();
+                    json!({"call_id": call_id, "result": Value::Null})
+                } else {
+                    json!({"call_id": call_id, "error": {"code": "not_supported", "message": format!("Action '{}' is not supported", action)}})
+                };
+                if let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control.start_call("client.reply", reply_payload).await
+                {
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                }
+            }
+            return Ok(());
+        }
+        if event["type"] == "client_call_requested" {
+            if let Some(call_id) = event["payload"]["call_id"].as_str()
+                && let Some(control) = self.control.as_mut()
+                && let Ok(reply) = control.start_call("client.reply", json!({
+                    "call_id": call_id,
+                    "error": {"code": "not_supported", "message": "Cross-server calls are not supported"},
+                })).await
+            {
+                self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+            }
+            return Ok(());
+        }
         if event["type"] == "session_destroyed"
             && event["payload"]["session_id"].as_str() == Some(self.selected_session.as_str())
         {
@@ -1515,6 +1709,50 @@ impl Actor {
         let kind=value["type"].as_str().context("command type missing")?;
         ensure!(!self.monitoring || matches!(kind,"monitor"|"connect"|"disconnect"|"network"|"retry"|"activity_seen"),"Background monitor is read-only");
         match kind {
+            "rex_action" => {
+                let action = value["action"].as_str().context("action required")?.trim().to_owned();
+                ensure!(!action.is_empty(), "action required");
+                let origin = value["origin"].as_str().unwrap_or("palette");
+                let mut payload = json!({"action": action, "origin": origin});
+                if !self.selected_session.is_empty() {
+                    payload["session_id"] = json!(self.selected_session);
+                    if !self.selected_block.is_empty() {
+                        payload["block_id"] = json!(self.selected_block);
+                    }
+                }
+                if value["args"].is_object() {
+                    payload["args"] = value["args"].clone();
+                }
+                let control = self.control.as_mut().context("not connected")?;
+                let reply = control.start_call("client.action", payload).await?;
+                self.action_replies.push_back((action, Box::pin(reply.receive())));
+            }
+            "prompt_reply" => {
+                let call_id = value["call_id"].as_str().context("call_id required")?.to_owned();
+                self.pending_prompts.retain(|p| p["call_id"].as_str() != Some(call_id.as_str()));
+                self.publish();
+                let mut payload = json!({"call_id": call_id});
+                if !value["error"].is_null() {
+                    payload["error"] = value["error"].clone();
+                } else {
+                    payload["result"] = value["result"].clone();
+                }
+                if let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control.start_call("client.reply", payload).await
+                {
+                    self.client_reply_tasks.push_back(Box::pin(reply.receive()));
+                }
+            }
+            "refresh_keymap" => {
+                if let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control.start_call("client.keymap", json!({
+                        "server_actions": "all",
+                        "actions": rexling_client_actions(),
+                    })).await
+                {
+                    self.keymap_reply = Some(Box::pin(reply.receive()));
+                }
+            }
             "program_resume" => {
                 let target = self.input_target();
                 if value["watch"] == true {

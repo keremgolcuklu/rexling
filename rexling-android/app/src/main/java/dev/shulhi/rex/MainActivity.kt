@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -425,7 +426,45 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
-    val workspaceBackdrop=rememberBackdropCapture(menu || tabOverview || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(menu || state.activePrompt!=null || tabOverview || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val keyMatcher=remember(model.activeServerId,state.connectionEpoch) {RexKeySequenceMatcher()}
+    var seenClientActionSerial by remember(model.activeServerId,state.connectionEpoch) {
+        mutableStateOf(state.clientActions.maxOfOrNull {it.serial} ?: 0L)
+    }
+    var seenActionNoticeSerial by remember(model.activeServerId,state.connectionEpoch) {
+        mutableStateOf(state.actionNotice?.serial ?: 0L)
+    }
+    fun performLocalClientAction(action: String): Boolean = when(action) {
+        "pane.split_right" -> {if(ready && chosen.isNotBlank()) client.createPane(PaneSplit.RIGHT,chosen); true}
+        "pane.split_below" -> {if(ready && chosen.isNotBlank()) client.createPane(PaneSplit.BELOW,chosen); true}
+        "pane.close" -> {if(ready && chosenBlock!=null) closeTarget=closePaneTarget(chosenBlock); true}
+        "tab.new" -> {if(ready && displayedSession.isNotBlank()) client.createTab(); true}
+        "tab.close" -> {if(ready && window!=null) closeTarget=closeTabTarget(window); true}
+        "palette.open" -> {menuFocusSearch=true; menu=true; true}
+        "search.open" -> {if(client.hasScreen) terminalSearchOpen=true; true}
+        "tabs.overview" -> {if(windows.isNotEmpty()) tabOverview=true; true}
+        else -> false
+    }
+    LaunchedEffect(state.clientActions) {
+        val pending=state.clientActions.filter {it.serial>seenClientActionSerial}
+        if(pending.isEmpty()) return@LaunchedEffect
+        seenClientActionSerial=pending.maxOf {it.serial}
+        pending.forEach {performLocalClientAction(it.action)}
+    }
+    LaunchedEffect(state.actionNotice) {
+        val notice=state.actionNotice ?: return@LaunchedEffect
+        if(notice.serial<=seenActionNoticeSerial) return@LaunchedEffect
+        seenActionNoticeSerial=notice.serial
+        if(!notice.ok) {
+            activeTerminalNotification=TerminalDesktopNotification(
+                serial=-notice.serial,
+                session="",
+                block="",
+                title=notice.action.ifBlank {"Rex Action"},
+                body=notice.message,
+            )
+        }
+    }
     if(workspaceBackdrop && tiles!=null) DisposableEffect(client) {
         client.setMirrorObscured(true)
         onDispose {client.setMirrorObscured(false)}
@@ -447,6 +486,19 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         } else if(event.type==KeyEventType.KeyDown && event.key==Key.O && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed) && windows.isNotEmpty()) {
             tabOverview=!tabOverview
             true
+        } else if(event.type==KeyEventType.KeyDown && state.connected && state.activePrompt==null && !menu && !terminalSearchOpen && !tabOverview && state.rexBindings.isNotEmpty()) {
+            val canonical=RexKeyBindings.canonicalKey(event.key,event.isCtrlPressed,event.isAltPressed,event.isShiftPressed,event.isMetaPressed)
+            if(canonical==null) false else when(val hit=keyMatcher.feed(canonical,state.rexBindings,System.currentTimeMillis())) {
+                KeyMatchResult.None -> false
+                KeyMatchResult.PendingPrefix -> true
+                is KeyMatchResult.Matched -> {
+                    val act=hit.binding.action
+                    if(!performLocalClientAction(act)) {
+                        client.runRexAction(act,origin="key",argsJson=hit.binding.argsJson)
+                    }
+                    true
+                }
+            }
         } else false
     }.then(if(workspaceBackdrop) Modifier.hazeSource(workspaceHaze) else Modifier),color=MaterialTheme.colorScheme.background) {
         // The bottom navigation inset (the gesture handle) is left to the lowest element, so it can
@@ -677,6 +729,17 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             }
         }
     }
+    state.activePrompt?.let {prompt->
+        val actionTitle=state.rexActions.firstOrNull {it.name==prompt.action}?.displayTitle.orEmpty()
+        RexPromptDialog(
+            prompt=prompt,
+            actionTitle=actionTitle,
+            hazeState=workspaceHaze,
+            onSubmitText={text->client.replyPromptText(prompt.callId,text)},
+            onSubmitIds={ids->client.replyPromptIds(prompt.callId,ids)},
+            onCancel={client.replyPromptCancelled(prompt.callId)},
+        )
+    }
     if(menu) {
         val showProgramResume=ready && chosenBlock!=null && chosen==liveBlock && state.supportsProgramResume
         if(showProgramResume) {
@@ -694,10 +757,30 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         val tiledCount=window?.tiledPanes().orEmpty().size
         val paletteItems=remember(
             controlled,canAttach,canMutateSession,canTakeControl,client.hasScreen,state.connected,
+            state.rexActions,state.rexBindings,
             palette.dark,unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
         ) {
             buildList {
+                val rexItems=state.rexActions.filter {it.kind=="lua" || it.kind=="block"}
+                    .sortedBy {if(it.kind=="lua") 0 else 1}
+                for(action in rexItems) {
+                    val shortcut=RexKeyBindings.shortcutForAction(state.rexBindings,action.name)
+                    val subtitle=action.description.ifBlank {action.category.ifBlank {action.source}}
+                    val keywords=(action.keywords.split(' ')+listOf(action.name,action.category,action.kind)).filter {it.isNotBlank()}
+                    add(CommandPaletteItem(
+                        id="rex:${action.name}",
+                        title=action.displayTitle,
+                        subtitle=subtitle,
+                        category=CommandCategory.REX,
+                        icon=if(action.kind=="lua") ChromeIcon.CONTROL else ChromeIcon.KEYBOARD,
+                        keywords=keywords,
+                        shortcut=shortcut,
+                        enabled=state.connected,
+                    ) {
+                        client.runRexAction(action.name,origin="palette")
+                    })
+                }
                 for(custom in customCommands) {
                     add(CommandPaletteItem("custom:${custom.id}",custom.name,custom.command,CommandCategory.CUSTOM,ChromeIcon.ENTER,listOf("custom","snippet",custom.command),enabled=controlled) {
                         client.paste(custom.command)

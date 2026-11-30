@@ -77,6 +77,147 @@ data class TerminalDesktopNotification(
     }
 }
 
+data class RexActionItem(
+    val name: String,
+    val kind: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val keywords: String,
+    val source: String,
+) {
+    val displayTitle: String get() = title.ifBlank { name }
+    companion object {
+        fun parse(o: JSONObject?): RexActionItem? {
+            if(o==null) return null
+            val name=o.optString("name").trim()
+            if(name.isEmpty()) return null
+            return RexActionItem(
+                name=name,
+                kind=o.optString("kind"),
+                title=o.optString("title").trim(),
+                description=o.optString("description").trim(),
+                category=o.optString("category").trim(),
+                keywords=o.optString("keywords").trim(),
+                source=o.optString("source").trim(),
+            )
+        }
+    }
+}
+
+data class RexKeyBinding(
+    val keys: List<String>,
+    val action: String,
+    val argsJson: String?,
+    val mode: String,
+    val source: String,
+) {
+    companion object {
+        fun parse(o: JSONObject?): RexKeyBinding? {
+            if(o==null) return null
+            val action=o.optString("action").trim()
+            val keys=o.optJSONArray("keys").objects {it.toString().trim()}.filter {it.isNotEmpty()}
+            if(action.isEmpty() || keys.isEmpty()) return null
+            val argsObj=o.optJSONObject("args")
+            return RexKeyBinding(
+                keys=keys,
+                action=action,
+                argsJson=argsObj?.toString(),
+                mode=o.optString("mode").trim(),
+                source=o.optString("source").trim(),
+            )
+        }
+    }
+}
+
+data class RexPromptItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val icon: String,
+    val detail: String,
+    val selected: Boolean,
+) {
+    companion object {
+        fun parse(o: JSONObject?): RexPromptItem? {
+            if(o==null) return null
+            val id=o.optString("id")
+            val title=o.optString("title").trim()
+            if(id.isEmpty() || title.isEmpty()) return null
+            return RexPromptItem(
+                id=id,
+                title=title,
+                subtitle=o.optString("subtitle").trim(),
+                icon=o.optString("icon").trim(),
+                detail=o.optString("detail").trim(),
+                selected=o.optBoolean("selected"),
+            )
+        }
+    }
+}
+
+data class RexPromptRequest(
+    val callId: String,
+    val action: String,
+    val kind: String,
+    val title: String,
+    val placeholder: String,
+    val value: String,
+    val confirm: String,
+    val multiple: Boolean,
+    val allowOther: Boolean,
+    val items: List<RexPromptItem>,
+    val timeoutMs: Long,
+) {
+    companion object {
+        fun parse(o: JSONObject?): RexPromptRequest? {
+            if(o==null) return null
+            val callId=o.optString("call_id").trim()
+            val prompt=o.optJSONObject("prompt") ?: return null
+            val kind=prompt.optString("kind").trim()
+            if(callId.isEmpty() || kind !in setOf("input","pick")) return null
+            val items=prompt.optJSONArray("items").objects {RexPromptItem.parse(it as? JSONObject)}.filterNotNull()
+            return RexPromptRequest(
+                callId=callId,
+                action=o.optString("action").trim(),
+                kind=kind,
+                title=prompt.optString("title").trim().ifEmpty {o.optString("action").trim().ifEmpty {"Prompt"}},
+                placeholder=prompt.optString("placeholder").trim(),
+                value=prompt.optString("value"),
+                confirm=prompt.optString("confirm").trim(),
+                multiple=prompt.optBoolean("multiple"),
+                allowOther=prompt.optBoolean("allow_other"),
+                items=items,
+                timeoutMs=o.optLong("timeout_ms",300_000L).coerceAtLeast(1_000L),
+            )
+        }
+    }
+}
+
+data class RexClientActionEvent(val serial: Long,val action: String,val argsJson: String?) {
+    companion object {
+        fun parse(o: JSONObject?): RexClientActionEvent? {
+            if(o==null) return null
+            val serial=o.optLong("serial",0L)
+            val action=o.optString("action").trim()
+            if(serial<=0L || action.isEmpty()) return null
+            return RexClientActionEvent(serial,action,o.optJSONObject("args")?.toString())
+        }
+    }
+}
+
+data class RexActionNotice(val serial: Long,val action: String,val ok: Boolean,val message: String) {
+    companion object {
+        fun parse(o: JSONObject?): RexActionNotice? {
+            if(o==null) return null
+            val serial=o.optLong("serial",0L)
+            val message=o.optString("message").trim()
+            if(serial<=0L || message.isEmpty()) return null
+            return RexActionNotice(serial,o.optString("action").trim(),o.optBoolean("ok"),message)
+        }
+    }
+}
+
 data class TerminalSearchMatch(val row: Long,val startCol: Int,val endCol: Int)
 data class TerminalSearchState(
     val block: String="",
@@ -127,6 +268,11 @@ data class AppState(
     val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
     val search: TerminalSearchState?=null,
     val terminalNotifications: List<TerminalDesktopNotification> = emptyList(),
+    val rexActions: List<RexActionItem> = emptyList(),
+    val rexBindings: List<RexKeyBinding> = emptyList(),
+    val activePrompt: RexPromptRequest?=null,
+    val clientActions: List<RexClientActionEvent> = emptyList(),
+    val actionNotice: RexActionNotice?=null,
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
@@ -171,6 +317,11 @@ data class AppState(
                 undoClose=root.optJSONObject("undoClose")?.let {UndoTerminalClose(it.getLong("serial"),it.optBoolean("tab"))},
                 search=TerminalSearchState.parse(root.optJSONObject("search")),
                 terminalNotifications=root.optJSONArray("terminalNotifications").objects {TerminalDesktopNotification.parse(it as? JSONObject)}.filterNotNull(),
+                rexActions=root.optJSONArray("rexActions").objects {RexActionItem.parse(it as? JSONObject)}.filterNotNull(),
+                rexBindings=root.optJSONArray("rexBindings").objects {RexKeyBinding.parse(it as? JSONObject)}.filterNotNull(),
+                activePrompt=RexPromptRequest.parse(root.optJSONObject("activePrompt")),
+                clientActions=root.optJSONArray("clientActions").objects {RexClientActionEvent.parse(it as? JSONObject)}.filterNotNull(),
+                actionNotice=RexActionNotice.parse(root.optJSONObject("actionNotice")),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))
                 },

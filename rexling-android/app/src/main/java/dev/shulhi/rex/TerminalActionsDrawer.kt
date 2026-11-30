@@ -73,7 +73,7 @@ internal data class TerminalDrawerAction(
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun FloatingGlassPanel(
+@Composable internal fun FloatingGlassPanel(
     hazeState: HazeState?,
     onClose: () -> Unit,
     content: @Composable ColumnScope.(() -> Unit) -> Unit,
