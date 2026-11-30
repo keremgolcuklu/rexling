@@ -68,9 +68,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" \
-            "platforms;android-37" \
+          yes | "$SDKMANAGER" --channel=3 --licenses > /dev/null || true
+          "$SDKMANAGER" --channel=3 \
+            "platforms;android-37.0" \
             "build-tools;36.0.0" \
             "ndk;30.0.16248370"
 
