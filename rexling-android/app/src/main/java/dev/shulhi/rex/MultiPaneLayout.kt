@@ -434,9 +434,15 @@ internal fun MultiPaneLayout(
                         }
                     }
                 } else {
-                    for(corner in listOf(Alignment.TopStart,Alignment.TopEnd)) {
-                        Box(Modifier.align(corner).size(44.dp)
-                            .semantics {contentDescription=if(corner==Alignment.TopStart) "Pane actions, top left" else "Pane actions"}
+                    Box(Modifier.align(Alignment.TopStart).size(44.dp)
+                        .semantics {contentDescription="Pane actions, top left"}
+                        .clickable(enabled=!moving,interactionSource=remember {MutableInteractionSource()},
+                            indication=null,role=Role.Button) {menuFor=pane.id})
+                    if(active && paneActionsEnabled && !moving) {
+                        PaneCornerTrigger(Modifier.align(Alignment.TopEnd).padding(6.dp)) {menuFor=pane.id}
+                    } else {
+                        Box(Modifier.align(Alignment.TopEnd).size(44.dp)
+                            .semantics {contentDescription="Pane actions"}
                             .clickable(enabled=!moving,interactionSource=remember {MutableInteractionSource()},
                                 indication=null,role=Role.Button) {menuFor=pane.id})
                     }
