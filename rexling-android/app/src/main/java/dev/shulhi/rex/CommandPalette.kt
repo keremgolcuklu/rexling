@@ -1,6 +1,7 @@
 package dev.shulhi.rex
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -20,6 +22,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +63,32 @@ internal object CommandPaletteSearch {
         }.sortedWith(compareByDescending<Triple<Int, Int, CommandPaletteItem>> { it.first }
             .thenBy { it.second })
             .map { it.third }
+    }
+
+    /** Returns character indices in [text] that match [rawQuery] for visual highlighting. */
+    internal fun matchIndices(text: String, rawQuery: String): Set<Int> {
+        val terms = rawQuery.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return emptySet()
+        val lower = text.lowercase()
+        val hits = mutableSetOf<Int>()
+        for (term in terms) {
+            val idx = lower.indexOf(term)
+            if (idx >= 0) {
+                for (i in idx until idx + term.length) hits.add(i)
+            } else if (term.length >= 2) {
+                val seq = mutableListOf<Int>()
+                var pos = 0
+                for (i in lower.indices) {
+                    if (lower[i] == term[pos]) {
+                        seq.add(i)
+                        pos++
+                        if (pos == term.length) break
+                    }
+                }
+                if (pos == term.length) hits.addAll(seq)
+            }
+        }
+        return hits
     }
 
     private fun score(item: CommandPaletteItem, terms: List<String>): Int? {
@@ -119,29 +150,43 @@ internal object CommandPaletteSearch {
     }
 }
 
+private fun highlightedText(text: String, query: String, accent: Color): AnnotatedString {
+    val indices = CommandPaletteSearch.matchIndices(text, query)
+    if (indices.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        val style = SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)
+        for (i in indices) addStyle(style, i, i + 1)
+    }
+}
+
 @Composable internal fun CommandPaletteSearchField(
     query: String,
     onQuery: (String) -> Unit,
     onSubmit: () -> Unit,
     onEscape: () -> Unit,
+    onMoveSelection: (Int) -> Unit = {},
+    trailing: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val searchStyle = SettingsType.paneTitle.copy(fontWeight = FontWeight.Normal)
+    val searchStyle = SettingsType.row.copy(fontWeight = FontWeight.Normal)
     BasicTextField(
         value = query,
         onValueChange = onQuery,
         modifier = modifier
-            .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant.copy(alpha = .45f))
+            .heightIn(min = 48.dp)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    onEscape()
-                    true
-                } else false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.Escape -> { onEscape(); true }
+                    Key.DirectionDown -> { onMoveSelection(1); true }
+                    Key.DirectionUp -> { onMoveSelection(-1); true }
+                    Key.Enter, Key.NumPadEnter -> { onSubmit(); true }
+                    else -> false
+                }
             }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         textStyle = searchStyle.copy(color = colors.onSurface),
         singleLine = true,
         cursorBrush = SolidColor(colors.primary),
@@ -150,13 +195,13 @@ internal object CommandPaletteSearch {
         decorationBox = { field ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(17.dp), colors.onSurfaceVariant)
+                ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(18.dp), colors.onSurfaceVariant)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
-                            "Type a command, session, or theme…",
+                            "Search commands, sessions, themes…",
                             style = searchStyle,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -166,34 +211,37 @@ internal object CommandPaletteSearch {
                     field()
                 }
                 if (query.isNotEmpty()) {
-                    Box(
-                        Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button) { onQuery("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(14.dp), colors.onSurfaceVariant)
-                    }
+                    ChromeButton(ChromeIcon.CLOSE, "Clear search") { onQuery("") }
                 }
+                trailing()
             }
         },
     )
 }
 
-@Composable internal fun CommandPaletteRow(item: CommandPaletteItem, onClick: () -> Unit) {
+@Composable internal fun CommandPaletteRow(
+    item: CommandPaletteItem,
+    query: String = "",
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    val bg = if (selected) colors.primary.copy(alpha = .14f) else Color.Transparent
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant.copy(alpha = .32f))
+            .clip(shape)
+            .background(bg)
+            .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = .28f), shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChromeSymbol(item.icon, Modifier.size(18.dp), colors.onSurfaceVariant)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ChromeSymbol(item.icon, Modifier.size(18.dp), if (selected) colors.primary else colors.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                item.title,
+                highlightedText(item.title, query, colors.primary),
                 style = SettingsType.row,
                 color = colors.onSurface,
                 maxLines = 1,
@@ -201,7 +249,7 @@ internal object CommandPaletteSearch {
             )
             if (item.subtitle.isNotBlank()) {
                 Text(
-                    item.subtitle,
+                    highlightedText(item.subtitle, query, colors.primary),
                     style = SettingsType.detail,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -211,6 +259,9 @@ internal object CommandPaletteSearch {
         }
         Text(
             item.category.label,
+            Modifier.clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceVariant.copy(alpha = .45f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             style = SettingsType.detail,
             color = colors.onSurfaceVariant,
             maxLines = 1,

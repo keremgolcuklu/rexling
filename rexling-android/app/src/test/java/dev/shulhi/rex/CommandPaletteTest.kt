@@ -45,4 +45,10 @@ class CommandPaletteTest {
         val results = CommandPaletteSearch.filter(catalog, "sr")
         assertTrue(results.any { it.id == "p:split-r" })
     }
+
+    @Test fun highlightsMatchedCharacters() {
+        assertEquals(setOf(0, 1, 2, 3), CommandPaletteSearch.matchIndices("Dracula", "drac"))
+        assertEquals(setOf(0, 6), CommandPaletteSearch.matchIndices("Split right", "sr"))
+        assertEquals(emptySet<Int>(), CommandPaletteSearch.matchIndices("Dracula", "xyz"))
+    }
 }
