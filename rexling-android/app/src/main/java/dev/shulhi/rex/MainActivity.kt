@@ -175,6 +175,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var closeTarget by remember {mutableStateOf<TerminalCloseTarget?>(null)}
     var fontPicker by remember {mutableStateOf(false)}
     var menuFocusSearch by remember {mutableStateOf(false)}
+    var terminalSearchOpen by remember {mutableStateOf(false)}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
     val context=LocalContext.current
     var networkAction by remember {mutableStateOf<(() ->Unit)?>(null)}
@@ -357,6 +358,16 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         return TerminalCloseTarget(state.selectedSession,tab.id,program.tabTitle(tab.label,block?.label.orEmpty(),1,state.titles[block?.id].orEmpty()),true,tab.blocks.map {it.id})
     }
     LaunchedEffect(state.selectedSession) {closeTarget=null}
+    LaunchedEffect(displayedSession,chosen) {
+        if(terminalSearchOpen) {terminalSearchOpen=false;client.clearSearch()}
+    }
+    LaunchedEffect(terminalView,state.search,chosen) {
+        terminalView?.searchState=state.search?.takeIf {it.block==chosen}
+    }
+    BackHandler(terminalSearchOpen) {
+        terminalSearchOpen=false
+        client.clearSearch()
+    }
     LaunchedEffect(palette) { model.updateTerminalTheme(palette) }
     LaunchedEffect(state.connected,state.selectedSession,state.selectedBlock,state.windows,navigation.pending) {
         client.openPreferredTerminal();client.rememberCurrentTerminal()
@@ -376,9 +387,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     // A modal drawer holds window focus until it closes. Keep the keyboard request until the terminal can receive it.
     val windowFocused=LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,windowFocused) {
+    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,terminalSearchOpen,windowFocused) {
         val view=terminalView
-        if(windowFocused && !menu && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
+        if(windowFocused && !menu && !terminalSearchOpen && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
             view.keyboard()
             client.keyboardShown()
         }
@@ -401,6 +412,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     Surface(Modifier.fillMaxSize().onPreviewKeyEvent {event->
         if(event.type==KeyEventType.KeyDown && event.key==Key.P && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed)) {
             if(menu) {menu=false;menuFocusSearch=false} else {menuFocusSearch=true;menu=true}
+            true
+        } else if(event.type==KeyEventType.KeyDown && event.key==Key.F && ((event.isCtrlPressed && event.isShiftPressed) || event.isMetaPressed) && client.hasScreen) {
+            if(terminalSearchOpen) {terminalSearchOpen=false;client.clearSearch()} else terminalSearchOpen=true
             true
         } else false
     }.then(if(workspaceBackdrop) Modifier.hazeSource(workspaceHaze) else Modifier),color=MaterialTheme.colorScheme.background) {
@@ -509,7 +523,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 else PortForwards.notice="Wait for this pane to connect before forwarding its link."
                             }
                         }
-                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || model.images.state!=null
+                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || terminalSearchOpen || model.images.state!=null
                         if(carouselBlocks.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             Text("Floating panes minimized",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -596,6 +610,15 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         }},
                     ) {Text(if(close.tab) "Tab closed" else "Pane closed")}
                 }
+                if(terminalSearchOpen && client.hasScreen) {
+                    TerminalSearchBar(
+                        search=state.search?.takeIf {it.block==chosen},
+                        onSearch={q,cs,step->client.search(q,cs,step)},
+                        onClose={terminalSearchOpen=false;client.clearSearch()},
+                        hazeState=terminalHaze,
+                        modifier=Modifier.align(Alignment.TopEnd).padding(horizontal=12.dp,vertical=8.dp),
+                    )
+                }
                 // Loading feedback must not resize the terminal grid during navigation.
                 if(state.creating || navigation.pending)
                     LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
@@ -621,6 +644,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,
         ) {
             buildList {
+                add(CommandPaletteItem("action:find","Find in terminal","Search scrollback output",CommandCategory.ACTIONS,ChromeIcon.SEARCH,listOf("search","grep","scrollback","text"),enabled=client.hasScreen) {terminalSearchOpen=true})
                 add(CommandPaletteItem("action:image","Insert photo…","Upload image from gallery",CommandCategory.ACTIONS,ChromeIcon.IMAGE,listOf("upload","picture","screenshot"),enabled=canAttach,run=::chooseImage))
                 add(CommandPaletteItem("action:file","Insert file…","Upload any file to active pane",CommandCategory.ACTIONS,ChromeIcon.FILE,listOf("upload","attach"),enabled=canAttach,run=::chooseFile))
                 add(CommandPaletteItem("action:paste","Paste from clipboard","",CommandCategory.ACTIONS,ChromeIcon.PASTE,listOf("clipboard"),enabled=controlled) {pasteClipboard()})
@@ -739,6 +763,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 },
             ),
             actions=listOf(
+                TerminalDrawerAction("Find in terminal",ChromeIcon.SEARCH,enabled=client.hasScreen) {terminalSearchOpen=true},
                 TerminalDrawerAction("New session",ChromeIcon.ADD,enabled=ready,opensDrawer=true) {newSession=true},
                 TerminalDrawerAction("Port forwarding",ChromeIcon.SERVER,opensDrawer=true) {forwards=true},
                 TerminalDrawerAction("Servers · ${model.connectedCount} connected",ChromeIcon.SERVER,opensDrawer=true) {servers=true},

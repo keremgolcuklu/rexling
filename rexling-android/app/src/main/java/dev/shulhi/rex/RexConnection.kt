@@ -648,6 +648,11 @@ internal class RexConnection(application: Application, private val scope: Corout
             "connectionEpoch" to current.connectionEpoch,"direction" to direction.coerceIn(-1,1))
     }
     fun scroll(lines: Int) {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"lines" to lines)}
+    fun search(query: String,caseSensitive: Boolean=false,step: Int=0) {
+        if(navigationRequest.pending) return
+        command("search","block" to state.value.selectedBlock,"query" to query,"caseSensitive" to caseSensitive,"step" to step)
+    }
+    fun clearSearch() {command("search","query" to "")}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     internal fun scrollMirror(session: String,window: String,block: String,lines: Int,bottom: Boolean=false) {
         val current=mirrorScrollTarget(session,window,block) ?: return

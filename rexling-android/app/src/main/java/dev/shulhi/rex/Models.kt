@@ -47,6 +47,38 @@ data class ProgramResumeStatus(val state: String,val program: String,val reason:
 
 data class UndoTerminalClose(val serial: Long,val tab: Boolean)
 
+data class TerminalSearchMatch(val row: Long,val startCol: Int,val endCol: Int)
+data class TerminalSearchState(
+    val block: String="",
+    val query: String="",
+    val caseSensitive: Boolean=false,
+    val total: Int=0,
+    val current: Int=-1,
+    val matches: List<TerminalSearchMatch> = emptyList(),
+) {
+    companion object {
+        fun parse(o: JSONObject?): TerminalSearchState? {
+            if(o==null) return null
+            val query=o.optString("query")
+            if(query.isEmpty()) return null
+            val raw=o.optJSONArray("matches")
+            val matches=if(raw==null) emptyList() else List(raw.length()) {i->
+                val pair=raw.optJSONArray(i)
+                if(pair!=null && pair.length()>=3) TerminalSearchMatch(pair.optLong(0),pair.optInt(1),pair.optInt(2))
+                else null
+            }.filterNotNull()
+            return TerminalSearchState(
+                block=o.optString("block"),
+                query=query,
+                caseSensitive=o.optBoolean("caseSensitive"),
+                total=o.optInt("total",matches.size),
+                current=o.optInt("current",-1),
+                matches=matches,
+            )
+        }
+    }
+}
+
 data class AppState(
     val terminalProgress: Map<String,TerminalProgress> = emptyMap(),
     val programs: Map<String, ProgramIdentity> = emptyMap(),
@@ -63,6 +95,7 @@ data class AppState(
     val identity: String = "", val serverVersion: String = "", val error: String = "", val notice: String = "",
     val supportsProgramResume: Boolean=false,val programResume: ProgramResumeStatus?=null,
     val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
+    val search: TerminalSearchState?=null,
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
@@ -105,6 +138,7 @@ data class AppState(
                 },
                 supportsUndoClose=root.optBoolean("supportsUndoClose"),
                 undoClose=root.optJSONObject("undoClose")?.let {UndoTerminalClose(it.getLong("serial"),it.optBoolean("tab"))},
+                search=TerminalSearchState.parse(root.optJSONObject("search")),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))
                 },

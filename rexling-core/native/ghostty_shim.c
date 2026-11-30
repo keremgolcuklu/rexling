@@ -1,9 +1,11 @@
 // Public libghostty-vt C ABI only. The Rust-facing ABI is deliberately small.
 #include <ghostty/vt.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef void (*ApcFn)(void *, uint8_t, const uint8_t *, size_t);
+typedef void (*RowFn)(void *, uint32_t, const uint32_t *, const uint8_t *, uint16_t);
 typedef void (*CellFn)(void *, uint16_t, uint16_t, const uint32_t *, size_t,
                        const uint8_t *, const uint8_t *, uint32_t, uint8_t, const uint8_t *, size_t);
 typedef struct {
@@ -365,6 +367,62 @@ void rp_scroll(RpTerminal *t, int32_t lines, int bottom) {
 void rp_scroll_prompts(RpTerminal *t,int32_t prompts) {
   GhosttyTerminalScrollViewport behavior={.tag=GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT,.value.delta_prompt=prompts};
   ghostty_terminal_scroll_viewport(t->terminal,behavior);
+}
+int rp_scroll_to_row(RpTerminal *t, uint32_t row) {
+  if (!t) return -1;
+  GhosttyTerminalScrollbar sb = {0};
+  int r = ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
+  if (r != 0 || sb.total == 0) return r;
+  uint64_t visible = sb.len > 0 ? sb.len : 1;
+  uint64_t max_offset = sb.total > visible ? (sb.total - visible) : 0;
+  uint64_t anchor = visible / 3;
+  uint64_t desired = (uint64_t)row > anchor ? ((uint64_t)row - anchor) : 0;
+  if (desired > max_offset) desired = max_offset;
+  int64_t delta = (int64_t)desired - (int64_t)sb.offset;
+  if (delta == 0) return 0;
+  if (delta > INT32_MAX) delta = INT32_MAX;
+  if (delta < INT32_MIN) delta = INT32_MIN;
+  rp_scroll(t, (int32_t)delta, 0);
+  return 0;
+}
+int rp_iter_rows(RpTerminal *t, uint32_t max_rows, RowFn cb, void *userdata) {
+  if (!t || !cb) return -1;
+  uint16_t cols = 0;
+  int r = ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+  if (r != 0 || cols == 0) return r;
+  GhosttyTerminalScrollbar sb = {0};
+  r = ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
+  if (r != 0 || sb.total == 0) return r;
+  if (sb.total > UINT32_MAX) return GHOSTTY_LIMIT_EXCEEDED;
+  uint32_t total = (uint32_t)sb.total;
+  uint32_t start = (max_rows > 0 && total > max_rows) ? (total - max_rows) : 0;
+  uint32_t *cps = (uint32_t *)malloc((size_t)cols * sizeof(uint32_t));
+  uint8_t *widths = (uint8_t *)malloc((size_t)cols * sizeof(uint8_t));
+  if (!cps || !widths) {
+    free(cps);
+    free(widths);
+    return GHOSTTY_OUT_OF_MEMORY;
+  }
+  for (uint32_t y = start; y < total; y++) {
+    for (uint16_t x = 0; x < cols; x++) {
+      GhosttyGridRef ref = {0};
+      GhosttyCell cell = 0;
+      uint32_t cp = 0;
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+      if (screen_ref(t, x, y, &ref) == 0 &&
+          ghostty_grid_ref_cell(&ref, &cell) == 0) {
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+      }
+      cps[x] = cp;
+      widths[x] = wide == GHOSTTY_CELL_WIDE_WIDE ? 2
+          : (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD ? 0 : 1);
+    }
+    cb(userdata, y, cps, widths, cols);
+  }
+  free(cps);
+  free(widths);
+  return 0;
 }
 int rp_input_flags(RpTerminal *t, uint8_t *flags) {
   bool mouse=false,at_prompt=false;

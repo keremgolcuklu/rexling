@@ -56,6 +56,8 @@ class TerminalView(context: Context) : View(context) {
     var interactive = true
         set(value) {if(field!=value) {field=value;if(!value) {pointerPress=null;mouseTouch=false;clearSelection()};refreshCursorBlink()}}
     private var selection: TerminalSelection?=null
+    var searchState: TerminalSearchState?=null
+        set(value) {if(field!=value) {field=value;invalidate()}}
     private var selectionMode: ActionMode?=null
     private var selectionLink: TerminalLink?=null
     private var selectionInputTarget: String?=null
@@ -357,6 +359,7 @@ class TerminalView(context: Context) : View(context) {
             }
         }
         canvas.restore()
+        drawSearchHighlights(canvas,frame)
         drawSelection(canvas)
         canvas.restoreToCount(saved)
         if(token!=null) android.os.Trace.endSection()
@@ -851,6 +854,24 @@ class TerminalView(context: Context) : View(context) {
             }
         },ActionMode.TYPE_FLOATING)
         invalidate();return true
+    }
+    private fun drawSearchHighlights(canvas: Canvas,frame: TerminalScreen) {
+        val search=searchState ?: return
+        if(search.matches.isEmpty()) return
+        val viewportStart=frame.scroll.offset
+        val viewportEnd=viewportStart+frame.rows
+        val radius=3f*resources.displayMetrics.density
+        search.matches.forEachIndexed {index,match->
+            if(match.row<viewportStart || match.row>=viewportEnd) return@forEachIndexed
+            val row=(match.row-viewportStart).toInt()
+            val left=(insetHorizontal+match.startCol*cellWidth).coerceIn(insetHorizontal,width-insetHorizontal)
+            val right=(insetHorizontal+match.endCol*cellWidth).coerceIn(left,width-insetHorizontal)
+            val top=insetTop+row*cellHeight
+            val bottom=top+cellHeight
+            val active=index==search.current
+            backgroundPaint.color=if(active) 0x99F97316.toInt() else 0x55F59E0B.toInt()
+            canvas.drawRoundRect(left,top,right,bottom,radius,radius,backgroundPaint)
+        }
     }
     private fun drawSelection(canvas: Canvas) {
         val selected=selection ?: return

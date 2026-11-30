@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use rex_core::{
     control::{Control, PROGRAM_RESUME_API_REVISION, Trace, UNDO_CLOSE_API_REVISION},
     data::{Data, Resume},
-    ghostty::{Frame, Replica, Terminal},
+    ghostty::{Frame, Replica, SearchMatch, Terminal},
     transport::Endpoint,
 };
 use serde_json::{Value, json};
@@ -453,6 +453,14 @@ struct Actor {
     program_refresh: tokio::time::Instant,
     preview_updates: BTreeMap<String, Arc<Frame>>,
     session_details: Value,
+    search: Option<TerminalSearch>,
+}
+struct TerminalSearch {
+    block: String,
+    query: String,
+    case_sensitive: bool,
+    matches: Vec<SearchMatch>,
+    current: usize,
 }
 impl Actor {
     fn new(shared: Arc<Mutex<Shared>>,updates: Arc<crate::updates::Updates>) -> Self {
@@ -518,6 +526,7 @@ impl Actor {
             program_refresh: tokio::time::Instant::now(),
             preview_updates: BTreeMap::new(),
             session_details: json!({}),
+            search: None,
         }
     }
     fn supports_program_resume(&self) -> bool {
@@ -538,6 +547,14 @@ impl Actor {
         }
         let resume = self.program_resume.as_ref().filter(|watch| watch.target == self.input_target());
         let supports_program_resume = self.supports_program_resume();
+        let search = self.search.as_ref().filter(|s| s.block == self.selected_block).map(|s| json!({
+            "block": s.block,
+            "query": s.query,
+            "caseSensitive": s.case_sensitive,
+            "total": s.matches.len(),
+            "current": if s.matches.is_empty() { -1_i64 } else { s.current as i64 },
+            "matches": s.matches.iter().map(|m| json!([m.row, m.start_col, m.end_col])).collect::<Vec<_>>(),
+        }));
         if let Ok(mut shared) = self.shared.lock() {
             shared.activity=self.activity_snapshot.clone();
             shared.revision += 1;
@@ -550,6 +567,7 @@ impl Actor {
                 "serverVersion":self.server_version, "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "undoClose":self.undo_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
+                "search":search,
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog,"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
                 .pending_previews
@@ -1974,6 +1992,52 @@ impl Actor {
                         "connection":self.connection_epoch,"navigation":self.navigation_id,"local":true});
                 } else {self.notice="Command boundaries are not available for this selection".into();}
                 self.publish();
+            }
+            "search" => {
+                let query = value["query"].as_str().unwrap_or("").to_owned();
+                if query.is_empty() {
+                    if self.search.take().is_some() {
+                        self.publish();
+                    }
+                    return Ok(());
+                }
+                if value["block"].as_str() != Some(self.selected_block.as_str()) {
+                    return Ok(());
+                }
+                let case_sensitive = value["caseSensitive"] == true;
+                let step = value["step"].as_i64().unwrap_or(0).clamp(-1, 1) as isize;
+                if let Some(replica) = self.replica.as_mut().filter(|r| r.ready()) {
+                    let terminal = replica.terminal()?;
+                    let same_query = self.search.as_ref().is_some_and(|s| {
+                        s.block == self.selected_block && s.query == query && s.case_sensitive == case_sensitive
+                    });
+                    if same_query && step != 0 {
+                        if let Some(state) = self.search.as_mut() {
+                            if !state.matches.is_empty() {
+                                let len = state.matches.len() as isize;
+                                state.current = (state.current as isize + step).rem_euclid(len) as usize;
+                                let row = state.matches[state.current].row;
+                                terminal.scroll_to_row(row)?;
+                                self.dirty = true;
+                            }
+                        }
+                    } else {
+                        let matches = terminal.search(&query, case_sensitive, 500)?;
+                        let current = matches.len().saturating_sub(1);
+                        if let Some(active) = matches.get(current) {
+                            terminal.scroll_to_row(active.row)?;
+                            self.dirty = true;
+                        }
+                        self.search = Some(TerminalSearch {
+                            block: self.selected_block.clone(),
+                            query,
+                            case_sensitive,
+                            matches,
+                            current,
+                        });
+                    }
+                    self.publish();
+                }
             }
             "scroll_prompt" => {
                 if !self.visible || self.paused || value["block"].as_str()!=Some(self.selected_block.as_str()) ||

@@ -34,6 +34,7 @@ struct RawFrame {
 }
 const ROW_ABOVE: u16 = 0xFF00;
 const ROW_BELOW: u16 = 0xFE00;
+type RowFn = unsafe extern "C" fn(*mut c_void, u32, *const u32, *const u8, u16);
 unsafe extern "C" {
     fn rp_new(cols: u16, rows: u16, out: *mut *mut c_void) -> i32;
     fn rp_decode(bytes: *const u8, len: usize, out: *mut *mut c_void, offset: *mut usize) -> i32;
@@ -57,6 +58,8 @@ unsafe extern "C" {
     fn rp_bytes_free(bytes: *mut u8, len: usize);
     fn rp_scroll(term: *mut c_void, lines: i32, bottom: i32);
     fn rp_scroll_prompts(term: *mut c_void,prompts: i32);
+    fn rp_scroll_to_row(term: *mut c_void, row: u32) -> i32;
+    fn rp_iter_rows(term: *mut c_void, max_rows: u32, callback: RowFn, userdata: *mut c_void) -> i32;
     fn rp_input_flags(term: *mut c_void, flags: *mut u8) -> i32;
     fn rp_render_hold_state(term: *mut c_void,held: *mut u8,generation: *mut u64) -> i32;
     fn rp_wheel(term: *mut c_void, down: i32, col: i32, row: i32, cw: u32, ch: u32, out: *mut u8, capacity: usize, len: *mut usize) -> i32;
@@ -187,6 +190,13 @@ impl Frame {
         }
         s.into_bytes()
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchMatch {
+    pub row: u32,
+    pub start_col: u16,
+    pub end_col: u16,
 }
 
 pub struct Terminal {
@@ -349,6 +359,110 @@ impl Terminal {
     }
     pub fn scroll_prompts(&mut self,prompts: i32) {
         unsafe {rp_scroll_prompts(self.handle.as_ptr(),prompts)};
+    }
+    pub fn scroll_to_row(&mut self, row: u32) -> Result<()> {
+        check(unsafe { rp_scroll_to_row(self.handle.as_ptr(), row) }, "scroll to row")
+    }
+    pub fn search(&self, query: &str, case_sensitive: bool, max_matches: usize) -> Result<Vec<SearchMatch>> {
+        if query.is_empty() || max_matches == 0 {
+            return Ok(Vec::new());
+        }
+        let needle: Vec<char> = if case_sensitive {
+            query.chars().collect()
+        } else {
+            query.chars().flat_map(char::to_lowercase).collect()
+        };
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        struct SearchState<'a> {
+            needle: &'a [char],
+            case_sensitive: bool,
+            max_matches: usize,
+            matches: Vec<SearchMatch>,
+            chars: Vec<char>,
+            starts: Vec<u16>,
+            ends: Vec<u16>,
+        }
+        unsafe extern "C" fn on_row(
+            userdata: *mut c_void,
+            y: u32,
+            cps: *const u32,
+            widths: *const u8,
+            cols: u16,
+        ) {
+            let state = unsafe { &mut *userdata.cast::<SearchState<'_>>() };
+            if state.matches.len() >= state.max_matches || cols == 0 {
+                return;
+            }
+            let cps = unsafe { std::slice::from_raw_parts(cps, cols as usize) };
+            let widths = unsafe { std::slice::from_raw_parts(widths, cols as usize) };
+            state.chars.clear();
+            state.starts.clear();
+            state.ends.clear();
+            for x in 0..cols as usize {
+                let w = widths[x];
+                if w == 0 {
+                    continue;
+                }
+                let ch = if cps[x] == 0 {
+                    ' '
+                } else {
+                    char::from_u32(cps[x]).unwrap_or(' ')
+                };
+                let start = x as u16;
+                let end = (x as u16).saturating_add(w as u16).min(cols);
+                if state.case_sensitive {
+                    state.chars.push(ch);
+                    state.starts.push(start);
+                    state.ends.push(end);
+                } else {
+                    for lc in ch.to_lowercase() {
+                        state.chars.push(lc);
+                        state.starts.push(start);
+                        state.ends.push(end);
+                    }
+                }
+            }
+            let nlen = state.needle.len();
+            if state.chars.len() < nlen {
+                return;
+            }
+            let mut i = 0;
+            while i + nlen <= state.chars.len() && state.matches.len() < state.max_matches {
+                if state.chars[i..i + nlen] == *state.needle {
+                    state.matches.push(SearchMatch {
+                        row: y,
+                        start_col: state.starts[i],
+                        end_col: state.ends[i + nlen - 1],
+                    });
+                    i += nlen;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        let mut state = SearchState {
+            needle: &needle,
+            case_sensitive,
+            max_matches,
+            matches: Vec::new(),
+            chars: Vec::new(),
+            starts: Vec::new(),
+            ends: Vec::new(),
+        };
+        check(
+            unsafe {
+                rp_iter_rows(
+                    self.handle.as_ptr(),
+                    15_000,
+                    on_row,
+                    (&mut state as *mut SearchState<'_>).cast(),
+                )
+            },
+            "search scrollback",
+        )?;
+        Ok(state.matches)
     }
     pub fn scroll_to_bottom(&mut self) {
         unsafe { rp_scroll(self.handle.as_ptr(), 0, 1) };
