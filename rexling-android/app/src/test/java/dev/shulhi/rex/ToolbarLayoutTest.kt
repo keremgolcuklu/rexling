@@ -19,37 +19,55 @@ class ToolbarLayoutTest {
     }
 
     @Test fun oldInstallKeepsItsToolbarAndEmptyIsExplicit() {
-        assertEquals(7,ToolbarLayout.decode(null).size)
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.decode(null))
-        assertEquals(emptyList<ToolbarKey>(),ToolbarLayout.decode(""))
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.decode("unknown"))
-    }
-    @Test fun persistenceFiltersUnknownDuplicateAndExcessKeys() {
-        val all=ToolbarKey.entries
-        assertEquals(all.take(7),ToolbarLayout.decode(all.joinToString(",") {it.id}+",escape,unknown"))
-        val custom=listOf(ToolbarKey.PASTE,ToolbarKey.ENTER,ToolbarKey.CTRL_C)
-        assertEquals(custom,ToolbarLayout.decode(ToolbarLayout.encode(custom)))
-        assertEquals(listOf(ToolbarKey.PASTE),ToolbarLayout.decode("paste,unknown,paste"))
-    }
-    @Test fun replacingWithAnExistingKeySwapsWithoutLosingAnotherKey() {
-        val before=listOf(ToolbarKey.ESCAPE,ToolbarKey.TAB,ToolbarKey.ENTER)
-        assertEquals(listOf(ToolbarKey.ENTER,ToolbarKey.TAB,ToolbarKey.ESCAPE),ToolbarLayout.assign(before,0,ToolbarKey.ENTER))
-        assertEquals(listOf(ToolbarKey.ESCAPE,ToolbarKey.PASTE,ToolbarKey.ENTER),ToolbarLayout.assign(before,1,ToolbarKey.PASTE))
-        assertEquals(before,ToolbarLayout.assign(before,3,ToolbarKey.ESCAPE))
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.assign(ToolbarLayout.defaults,7,ToolbarKey.PASTE))
-    }
-    @Test fun reorderKeepsEveryKeyAndCannotCrossEdges() {
-        val before=listOf(ToolbarKey.ESCAPE,ToolbarKey.PASTE,ToolbarKey.ENTER)
-        assertEquals(listOf(ToolbarKey.PASTE,ToolbarKey.ESCAPE,ToolbarKey.ENTER),ToolbarLayout.move(before,1,-1))
-        assertEquals(before,ToolbarLayout.move(before,0,-1))
-        assertEquals(before,ToolbarLayout.move(before,2,1))
-    }
-    @Test fun draggingMovesInsertsOrReplacesWithoutExceedingTheLimit() {
-        assertEquals(listOf(ToolbarKey.CONTROL,ToolbarKey.ALT,ToolbarKey.ESCAPE)+ToolbarLayout.defaults.drop(3),ToolbarLayout.drop(ToolbarLayout.defaults,ToolbarKey.ESCAPE,2))
-        val short=listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER)
-        assertEquals(listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER,ToolbarKey.PASTE),ToolbarLayout.drop(short,ToolbarKey.PASTE,2))
-        val replaced=ToolbarLayout.drop(ToolbarLayout.defaults,ToolbarKey.PASTE,4)
-        assertEquals(7,replaced.size);assertEquals(ToolbarKey.PASTE,replaced[4]);assertFalse(ToolbarKey.TAB in replaced)
+        assertEquals(7, ToolbarLayout.decode(null).size)
+        assertEquals(ToolbarLayout.defaults, ToolbarLayout.decode(null))
+        assertEquals(emptyList<ToolbarEntry>(), ToolbarLayout.decode(""))
+        assertEquals(ToolbarLayout.defaults, ToolbarLayout.decode("unknown"))
     }
 
+    @Test fun persistenceAllowsMoreThanSevenKeysAndPinnedShortcuts() {
+        val many = ToolbarKey.entries.take(12).map { ToolbarEntry.Builtin(it) }
+        assertEquals(many, ToolbarLayout.decode(ToolbarLayout.encode(many)))
+
+        val pinnedShortcut = ToolbarEntry.PinnedShortcut("Detach", "b+d")
+        val pinnedCommand = ToolbarEntry.PinnedCommand("id-1", "Git st", "git status", sendEnter = true)
+        val cmdKey = ToolbarEntry.Builtin(ToolbarKey.CMD)
+        val custom = listOf(cmdKey, pinnedShortcut, pinnedCommand, ToolbarEntry.Builtin(ToolbarKey.ENTER))
+        assertEquals(custom, ToolbarLayout.decode(ToolbarLayout.encode(custom)))
+        assertEquals(listOf(ToolbarEntry.Builtin(ToolbarKey.PASTE)), ToolbarLayout.decode("paste,unknown,paste"))
+    }
+
+    @Test fun cmdModifierEncodesKittySuperSequence() {
+        assertEquals("\u001b[107;9u", TerminalInput.modified("k", control = false, alt = false, shift = false, cmd = true))
+        assertEquals("\u001b[112;10u", TerminalInput.modified("P", control = false, alt = false, shift = false, cmd = true))
+        assertEquals("\u001b[13;9u", TerminalInput.key("enter", cmd = true))
+    }
+
+    @Test fun replacingWithAnExistingKeySwapsWithoutLosingAnotherKey() {
+        val esc = ToolbarEntry.Builtin(ToolbarKey.ESCAPE)
+        val tab = ToolbarEntry.Builtin(ToolbarKey.TAB)
+        val enter = ToolbarEntry.Builtin(ToolbarKey.ENTER)
+        val paste = ToolbarEntry.Builtin(ToolbarKey.PASTE)
+        val before = listOf(esc, tab, enter)
+        assertEquals(listOf(enter, tab, esc), ToolbarLayout.assign(before, 0, enter))
+        assertEquals(listOf(esc, paste, enter), ToolbarLayout.assign(before, 1, paste))
+        assertEquals(before, ToolbarLayout.assign(before, 3, esc))
+    }
+
+    @Test fun reorderKeepsEveryKeyAndCannotCrossEdges() {
+        val esc = ToolbarEntry.Builtin(ToolbarKey.ESCAPE)
+        val paste = ToolbarEntry.Builtin(ToolbarKey.PASTE)
+        val enter = ToolbarEntry.Builtin(ToolbarKey.ENTER)
+        val before = listOf(esc, paste, enter)
+        assertEquals(listOf(paste, esc, enter), ToolbarLayout.move(before, 1, -1))
+        assertEquals(before, ToolbarLayout.move(before, 0, -1))
+        assertEquals(before, ToolbarLayout.move(before, 2, 1))
+    }
+
+    @Test fun draggingMovesAndInsertsBeyondSeven() {
+        val paste = ToolbarEntry.Builtin(ToolbarKey.PASTE)
+        val inserted = ToolbarLayout.drop(ToolbarLayout.defaults, paste, 4)
+        assertEquals(8, inserted.size)
+        assertEquals(paste, inserted[4])
+    }
 }

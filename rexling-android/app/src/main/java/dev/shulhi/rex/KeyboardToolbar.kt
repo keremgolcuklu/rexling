@@ -1,5 +1,8 @@
 package dev.shulhi.rex
 
+import java.net.URLDecoder
+import java.net.URLEncoder
+
 internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) {
     ENTER("Enter", ChromeIcon.ENTER),
     NEWLINE("Insert newline", ChromeIcon.ENTER),
@@ -22,7 +25,7 @@ internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) 
 /** Stable preference IDs; terminal input behavior remains owned by KeyboardBar. */
 internal enum class ToolbarKey(val id: String,val label: String,val icon: ChromeIcon?=null,val terminal: String="",val controlLetter: String="") {
     ESCAPE("escape","Escape",ChromeIcon.ESCAPE,"esc"),
-    CONTROL("control","Ctrl",ChromeIcon.CONTROL),ALT("alt","Alt",ChromeIcon.ALT),SHIFT("shift","Shift",ChromeIcon.SHIFT),
+    CONTROL("control","Ctrl",ChromeIcon.CONTROL),ALT("alt","Alt",ChromeIcon.ALT),CMD("cmd","Cmd",ChromeIcon.CMD),SHIFT("shift","Shift",ChromeIcon.SHIFT),
     TAB("tab","Tab",ChromeIcon.TAB,"tab"),ARROWS("arrows","Arrows / joystick",ChromeIcon.ARROWS),ENTER("enter","Enter",ChromeIcon.ENTER,"enter"),
     PASTE("paste","Paste",ChromeIcon.PASTE),BACKSPACE("backspace","Backspace",ChromeIcon.BACKSPACE,"backspace"),
     DELETE("delete","Delete",null,"delete"),HOME("home","Home",null,"home"),END("end","End",null,"end"),
@@ -35,34 +38,116 @@ internal enum class ToolbarKey(val id: String,val label: String,val icon: Chrome
     F9("f9","F9",terminal="f9"),F10("f10","F10",terminal="f10"),F11("f11","F11",terminal="f11"),F12("f12","F12",terminal="f12")
 }
 
-internal object ToolbarLayout {
-    const val MAX_KEYS=7
-    val defaults=listOf(ToolbarKey.ESCAPE,ToolbarKey.CONTROL,ToolbarKey.ALT,ToolbarKey.SHIFT,ToolbarKey.TAB,ToolbarKey.ARROWS,ToolbarKey.ENTER)
-    fun normalize(keys: List<ToolbarKey>)=keys.distinct().take(MAX_KEYS)
-    fun encode(keys: List<ToolbarKey>)=normalize(keys).joinToString(",") {it.id}
-    fun decode(raw: String?): List<ToolbarKey> {
-        if(raw==null) return defaults
-        if(raw.isEmpty()) return emptyList()
-        val keys=raw.split(',').mapNotNull {id->ToolbarKey.entries.firstOrNull {it.id==id}}
-        return normalize(keys).ifEmpty {defaults}
+private fun encodePart(value: String): String = URLEncoder.encode(value, "UTF-8")
+private fun decodePart(value: String): String = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+
+internal sealed class ToolbarEntry {
+    abstract val id: String
+    abstract val label: String
+    abstract val icon: ChromeIcon?
+
+    data class Builtin(val key: ToolbarKey) : ToolbarEntry() {
+        override val id: String get() = key.id
+        override val label: String get() = key.label
+        override val icon: ChromeIcon? get() = key.icon
     }
-    fun assign(keys: List<ToolbarKey>,index: Int,key: ToolbarKey): List<ToolbarKey> {
-        if(index !in keys.indices) return if(keys.size<MAX_KEYS && key !in keys) keys+key else keys
-        val result=keys.toMutableList();val previous=result.indexOf(key)
-        if(previous>=0) result[previous]=result[index]
-        result[index]=key
+
+    data class PinnedShortcut(val name: String, val keys: String) : ToolbarEntry() {
+        override val id: String get() = "shortcut:${encodePart(name)}:${encodePart(keys)}"
+        override val label: String get() = name.ifBlank { "^$keys" }
+        override val icon: ChromeIcon? get() = null
+    }
+
+    data class PinnedCommand(
+        val commandId: String,
+        val name: String,
+        val command: String,
+        val sendEnter: Boolean = true,
+    ) : ToolbarEntry() {
+        override val id: String get() = "cmd:${encodePart(commandId)}:${encodePart(name)}:${encodePart(command)}:${if (sendEnter) 1 else 0}"
+        override val label: String get() = name
+        override val icon: ChromeIcon? get() = null
+    }
+
+    companion object {
+        fun fromShortcut(shortcut: ControlShortcut): PinnedShortcut =
+            PinnedShortcut(shortcut.label, shortcut.keys)
+
+        fun fromCommand(command: CustomPaletteCommand): PinnedCommand =
+            PinnedCommand(command.id, command.name, command.command, command.sendEnter)
+
+        fun parse(token: String): ToolbarEntry? {
+            if (token.startsWith("shortcut:")) {
+                val parts = token.removePrefix("shortcut:").split(':')
+                if (parts.size != 2) return null
+                val name = decodePart(parts[0])
+                val keys = decodePart(parts[1])
+                if (keys.isBlank()) return null
+                return PinnedShortcut(name, keys)
+            }
+            if (token.startsWith("cmd:")) {
+                val parts = token.removePrefix("cmd:").split(':')
+                if (parts.size != 4) return null
+                val id = decodePart(parts[0])
+                val name = decodePart(parts[1])
+                val cmd = decodePart(parts[2])
+                val enter = parts[3] != "0"
+                if (name.isBlank() || cmd.isBlank()) return null
+                return PinnedCommand(id, name, cmd, enter)
+            }
+            return ToolbarKey.entries.firstOrNull { it.id == token }?.let { Builtin(it) }
+        }
+    }
+}
+
+internal object ToolbarLayout {
+    const val MAX_KEYS = 24
+    val defaultKeys = listOf(
+        ToolbarKey.ESCAPE, ToolbarKey.CONTROL, ToolbarKey.ALT, ToolbarKey.SHIFT,
+        ToolbarKey.TAB, ToolbarKey.ARROWS, ToolbarKey.ENTER,
+    )
+    val defaults: List<ToolbarEntry> = defaultKeys.map { ToolbarEntry.Builtin(it) }
+
+    fun normalize(entries: List<ToolbarEntry>): List<ToolbarEntry> =
+        entries.distinctBy { it.id }.take(MAX_KEYS)
+
+    fun encode(entries: List<ToolbarEntry>): String =
+        normalize(entries).joinToString(",") { it.id }
+
+    fun decode(raw: String?): List<ToolbarEntry> {
+        if (raw == null) return defaults
+        if (raw.isEmpty()) return emptyList()
+        val entries = raw.split(',').mapNotNull { ToolbarEntry.parse(it) }
+        return normalize(entries).ifEmpty { defaults }
+    }
+
+    fun assign(entries: List<ToolbarEntry>, index: Int, entry: ToolbarEntry): List<ToolbarEntry> {
+        if (index !in entries.indices) {
+            return if (entries.size < MAX_KEYS && entries.none { it.id == entry.id }) entries + entry else entries
+        }
+        val result = entries.toMutableList()
+        val previous = result.indexOfFirst { it.id == entry.id }
+        if (previous >= 0) result[previous] = result[index]
+        result[index] = entry
         return result
     }
-    fun drop(keys: List<ToolbarKey>,key: ToolbarKey,index: Int): List<ToolbarKey> {
-        val existing=keys.indexOf(key)
-        val target=index.coerceIn(0,keys.lastIndex.coerceAtLeast(0))
-        if(existing>=0) return keys.toMutableList().apply {removeAt(existing);add(target.coerceAtMost(size),key)}
-        if(keys.size==MAX_KEYS) return assign(keys,target,key)
-        return keys.toMutableList().apply {add(index.coerceIn(0,size),key)}
+
+    fun drop(entries: List<ToolbarEntry>, entry: ToolbarEntry, index: Int): List<ToolbarEntry> {
+        val existing = entries.indexOfFirst { it.id == entry.id }
+        val target = index.coerceIn(0, entries.lastIndex.coerceAtLeast(0))
+        if (existing >= 0) {
+            return entries.toMutableList().apply {
+                removeAt(existing)
+                add(target.coerceAtMost(size), entry)
+            }
+        }
+        if (entries.size >= MAX_KEYS) return assign(entries, target, entry)
+        return entries.toMutableList().apply { add(index.coerceIn(0, size), entry) }
     }
-    fun move(keys: List<ToolbarKey>,index: Int,step: Int): List<ToolbarKey> {
-        val to=index+step
-        if(index !in keys.indices || to !in keys.indices) return keys
-        return keys.toMutableList().apply {add(to,removeAt(index))}
+
+    fun move(entries: List<ToolbarEntry>, index: Int, step: Int): List<ToolbarEntry> {
+        val to = index + step
+        if (index !in entries.indices || to !in entries.indices) return entries
+        return entries.toMutableList().apply { add(to, removeAt(index)) }
     }
 }

@@ -182,8 +182,17 @@ object TerminalInput {
         "f1" to "\u001bOP", "f2" to "\u001bOQ", "f3" to "\u001bOR", "f4" to "\u001bOS",
         "f5" to "\u001b[15~", "f6" to "\u001b[17~", "f7" to "\u001b[18~", "f8" to "\u001b[19~",
         "f9" to "\u001b[20~", "f10" to "\u001b[21~", "f11" to "\u001b[23~", "f12" to "\u001b[24~")
-    fun modified(text: String, control: Boolean, alt: Boolean, shift: Boolean=false): String {
-        keys.entries.firstOrNull {it.value==text}?.let {return key(it.key,control,alt,shift)}
+    fun modified(text: String, control: Boolean, alt: Boolean, shift: Boolean=false, cmd: Boolean=false): String {
+        keys.entries.firstOrNull {it.value==text}?.let {return key(it.key,control,alt,shift,cmd)}
+        if(cmd && text.isNotEmpty()) {
+            val cp=text.codePointAt(0)
+            if(Character.charCount(cp)==text.length) {
+                val base=if(cp in 'A'.code..'Z'.code) cp+32 else cp
+                val effectiveShift=shift || cp in 'A'.code..'Z'.code
+                val mod=1+(if(effectiveShift) 1 else 0)+(if(alt) 2 else 0)+(if(control) 4 else 0)+8
+                return "\u001b[$base;${mod}u"
+            }
+        }
         val shifted=if(shift && !text.startsWith("\u001b")) text.map {c->
             val plain="`1234567890-=[]\\;',./"
             val upper="~!@#$%^&*()_+{}|:\"<>?"
@@ -194,9 +203,16 @@ object TerminalInput {
             ((shifted[0].code and 0x1f).toChar()).toString() else shifted
         return if(alt) "\u001b$input" else input
     }
-    fun key(name: String, control: Boolean=false, alt: Boolean=false, shift: Boolean=false): String {
+    fun key(name: String, control: Boolean=false, alt: Boolean=false, shift: Boolean=false, cmd: Boolean=false): String {
         val sequence=keys[name] ?: return ""
-        val modifier=1+(if(shift) 1 else 0)+(if(alt) 2 else 0)+(if(control) 4 else 0)
+        val modifier=1+(if(shift) 1 else 0)+(if(alt) 2 else 0)+(if(control) 4 else 0)+(if(cmd) 8 else 0)
+        if(cmd) {
+            val code=when(name) {
+                "enter"->13;"esc"->27;"tab"->9;"backspace"->127
+                else->null
+            }
+            if(code!=null) return "\u001b[$code;${modifier}u"
+        }
         if(modifier==1) return sequence
         if(name=="enter" && modifier==2) return SHIFT_ENTER
         if(name=="tab" && shift) return (if(alt) "\u001b" else "")+"\u001b[Z"

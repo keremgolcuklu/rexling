@@ -850,7 +850,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         minimizeFloatingPanes=model.minimizeFloatingPanes,onMinimizeFloatingPanes=model::changeMinimizeFloatingPanes,
         keepScreenAwake=model.keepScreenAwake,onKeepScreenAwake=model::changeKeepScreenAwake,onToolbar={preferencesOpen=false;toolbarSettings=true},onControlItems={preferencesOpen=false;controlSettings=true},hazeState=workspaceHaze)
     if(controlSettings) ControlShortcutsSheet(model.controlItems,model::saveControlShortcuts,onClose={controlSettings=false},hazeState=workspaceHaze)
-    if(toolbarSettings) KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose={toolbarSettings=false},hazeState=workspaceHaze)
+    if(toolbarSettings) KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose={toolbarSettings=false},controlItems=model.controlItems,customCommands=customCommands,hazeState=workspaceHaze)
     if(neovimSettings) NeovimShortcutsSheet(model.neovimShortcuts,model::saveNeovimShortcuts,onClose={neovimSettings=false},
         enabled=model.neovimShortcutsEnabled,onEnabled=model::enableNeovimShortcuts,
         layout=model.neovimShortcutLayout,onLayout=model::changeNeovimShortcutLayout,effect=model.neovimShortcutEffect,onEffect=model::changeNeovimShortcutEffect,
@@ -966,7 +966,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val navigation=WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
     val toolbarCoversNavigation=!model.toolbarWithKeyboardOnly && !extendUnderNav
     val enterAction = ToolbarEnterAction.resolve(
-        model.separateSendAndNewline && !client.controlModifier && !client.altModifier && !client.shiftModifier,
+        model.separateSendAndNewline && !client.controlModifier && !client.altModifier && !client.cmdModifier && !client.shiftModifier,
         model.enterSubmits,
         state.programs[state.selectedBlock].takeUnless { state.selectedBlock in state.cachedPrograms },
     )
@@ -994,6 +994,11 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     onPrompt=if(client.hasSemanticPrompts && !changingSession) client::scrollPrompt else null,
                     toolbarKeys=model.toolbarKeys,controlItems=model.controlItems,showTopDivider=sideTabs,
                     enterAction=enterAction,onEnter={client.toolbarEnter(it,keyTarget)},
+                    cmd=client.cmdModifier,onCmd=client::toggleCmd,
+                    onPinnedCommand={pinned->
+                        client.paste(pinned.command)
+                        if(pinned.sendEnter) client.type("\r")
+                    },
                     onKeyboard=onKeyboard.takeUnless {sideTabs})
             }
         }

@@ -97,11 +97,51 @@ type InputReply = Pin<Box<dyn Future<Output = Result<Value>>>>;
 struct InputAck {target:Target,paste:bool,reply:InputReply}
 // Kotlin's marker for Shift+Enter (TerminalInput.SHIFT_ENTER).
 const SHIFT_ENTER:&str="\x1b[13;2u";
+fn kitty_super_event(text: &str) -> Option<Value> {
+    let body = text.strip_prefix("\x1b[")?.strip_suffix('u')?;
+    let (code_str, mod_str) = body.split_once(';')?;
+    let code: u32 = code_str.parse().ok()?;
+    let mod_val: u32 = mod_str.parse().ok()?;
+    if mod_val < 9 {
+        return None;
+    }
+    let bits = mod_val - 1;
+    if bits & 8 == 0 {
+        return None;
+    }
+    let mut mods = Vec::new();
+    if bits & 1 != 0 { mods.push("shift"); }
+    if bits & 2 != 0 { mods.push("alt"); }
+    if bits & 4 != 0 { mods.push("ctrl"); }
+    mods.push("super");
+    let key = match code {
+        13 => "enter",
+        27 => "escape",
+        9 => "tab",
+        127 => "backspace",
+        32 => "space",
+        _ => "unidentified",
+    };
+    Some(json!({
+        "type": "key",
+        "payload": {
+            "key": key,
+            "mods": mods.join("+"),
+            "consumed_mods": "",
+            "text": "",
+            "unshifted_codepoint": code,
+            "composing": false,
+            "action": "press"
+        }
+    }))
+}
+
 fn input_event(paste:bool,text:&str)->Value {
     if paste {json!({"type":"paste","payload":{"text":text}})}
     // A real key event, so Rex encodes it for the program's keyboard mode:
     // ESC[13;2u with the kitty protocol, ESC[27;2;13~ otherwise.
     else if text==SHIFT_ENTER {json!({"type":"key","payload":{"key":"enter","mods":"shift","consumed_mods":"","text":"","unshifted_codepoint":13,"composing":false,"action":"press"}})}
+    else if let Some(ev) = kitty_super_event(text) { ev }
     else {json!({"type":"key","payload":{"key":"unidentified","mods":"","consumed_mods":"","text":text,"unshifted_codepoint":0,"composing":false,"action":"press"}})}
 }
 

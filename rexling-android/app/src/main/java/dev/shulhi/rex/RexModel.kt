@@ -183,7 +183,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }.exceptionOrNull()?.message
     internal var toolbarKeys by mutableStateOf(ToolbarLayout.decode(preferences.getString("keyboard_toolbar",null)))
         private set
-    internal fun changeToolbar(keys: List<ToolbarKey>) {
+    internal fun changeToolbar(keys: List<ToolbarEntry>) {
         toolbarKeys=ToolbarLayout.normalize(keys)
         preferences.edit {putString("keyboard_toolbar",ToolbarLayout.encode(toolbarKeys))}
     }

@@ -88,7 +88,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE }
+internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, CMD, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE }
 
 @Composable internal fun ChromeSymbol(icon: ChromeIcon, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Canvas(modifier.size(19.dp)) {
@@ -213,6 +213,11 @@ internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRO
             ChromeIcon.POINTER -> {line(5f,3f,5f,20f);line(5f,20f,10f,15f);line(10f,15f,14f,22f);line(14f,22f,17f,20f);line(17f,20f,13f,13f);line(13f,13f,20f,13f);line(20f,13f,5f,3f)}
             ChromeIcon.CONTROL -> {line(6f,15f,12f,9f);line(12f,9f,18f,15f)}
             ChromeIcon.ALT -> {line(3f,6f,8f,6f);line(8f,6f,15f,18f);line(15f,18f,21f,18f);line(14f,6f,21f,6f)}
+            ChromeIcon.CMD -> {
+                box(9f,9f,6f,6f,0f)
+                box(4f,4f,5f,5f,2.5f); box(15f,4f,5f,5f,2.5f)
+                box(4f,15f,5f,5f,2.5f); box(15f,15f,5f,5f,2.5f)
+            }
             ChromeIcon.SHIFT -> {line(12f,3f,3f,12f);line(3f,12f,8f,12f);line(8f,12f,8f,21f);line(8f,21f,16f,21f);line(16f,21f,16f,12f);line(16f,12f,21f,12f);line(21f,12f,12f,3f)}
             ChromeIcon.TAB -> { line(4f,12f,17f,12f); line(12f,7f,17f,12f); line(12f,17f,17f,12f); line(20f,6f,20f,18f) }
             ChromeIcon.KEYBOARD, ChromeIcon.HIDE_KEYBOARD -> {
@@ -751,14 +756,15 @@ internal val activityButtonDiameter=41.dp
 }
 
 @Composable internal fun KeyboardBar(controlled: Boolean,enabled: Boolean,control: Boolean,alt: Boolean,shift: Boolean,
-    keyboardVisible: Boolean,onControl: ()->Unit,onAlt: ()->Unit,onShift: ()->Unit,onShiftPress: ()->Unit,onShiftRelease: (Boolean)->Unit,onKey: (String)->Unit,readable: Boolean=enabled,onControlShortcut: (String)->Unit={},inputKey: String="",shortcutGesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,arrowJoystickEnabled: Boolean=true,onPaste: (() ->Unit)?=null,onPrompt: ((Int)->Unit)?=null,toolbarKeys: List<ToolbarKey> = ToolbarLayout.defaults,controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,showTopDivider: Boolean=true,
-    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},onKeyboard: (() ->Unit)?) {
+    keyboardVisible: Boolean,onControl: ()->Unit,onAlt: ()->Unit,onShift: ()->Unit,onShiftPress: ()->Unit,onShiftRelease: (Boolean)->Unit,onKey: (String)->Unit,readable: Boolean=enabled,onControlShortcut: (String)->Unit={},inputKey: String="",shortcutGesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,arrowJoystickEnabled: Boolean=true,onPaste: (() ->Unit)?=null,onPrompt: ((Int)->Unit)?=null,toolbarKeys: List<ToolbarEntry> = ToolbarLayout.defaults,controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,showTopDivider: Boolean=true,
+    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onKeyboard: (() ->Unit)?) {
     val toolbar=ToolbarLayout.normalize(toolbarKeys)
     var expanded by remember {mutableStateOf(false)}
     // The extra-key trigger lives just before Esc, outside the initial viewport.
-    val keyScroll=rememberScrollState(initial=Int.MAX_VALUE)
-    LaunchedEffect(keyboardVisible) {if(!keyboardVisible) {expanded=false;keyScroll.scrollTo(keyScroll.maxValue)}}
-    LaunchedEffect(expanded,toolbar) {if(!expanded) keyScroll.scrollTo(keyScroll.maxValue)}
+    val scrollNeeded=toolbar.size>7
+    val keyScroll=rememberScrollState(initial=if(scrollNeeded) 0 else Int.MAX_VALUE)
+    LaunchedEffect(keyboardVisible) {if(!keyboardVisible) {expanded=false;if(!scrollNeeded) keyScroll.scrollTo(keyScroll.maxValue)}}
+    LaunchedEffect(expanded,toolbar) {if(!expanded && !scrollNeeded) keyScroll.scrollTo(keyScroll.maxValue)}
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.fillMaxWidth().height(1.dp).then(if(showTopDivider)
             Modifier.background(MaterialTheme.colorScheme.outline.copy(alpha=.4f)) else Modifier))
@@ -767,7 +773,8 @@ internal val activityButtonDiameter=41.dp
                 ChromeButton(ChromeIcon.CHEVRON,if(expanded) "Hide extra keys" else "Show extra keys",enabled) {expanded=!expanded}
             } else BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 val visibleWidth=maxWidth
-                val keyWidth=(visibleWidth-4.dp*(toolbar.size-1).coerceAtLeast(0))/toolbar.size.coerceAtLeast(1)
+                val baseSlotCount=toolbar.size.coerceIn(1,7)
+                val keyWidth=((visibleWidth-4.dp*(baseSlotCount-1).coerceAtLeast(0))/baseSlotCount).coerceAtLeast(44.dp)
                 Row(Modifier.fillMaxSize().systemGestureExclusion().horizontalScroll(keyScroll)
                     .semantics {contentDescription="Terminal keys"},horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.width(keyWidth).fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
@@ -775,23 +782,37 @@ internal val activityButtonDiameter=41.dp
                         .clickable(enabled=enabled,role=Role.Button) {expanded=!expanded},contentAlignment=Alignment.Center) {
                         ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(16.dp).graphicsLayer {rotationZ=if(expanded) 180f else 0f})
                     }
-                    // Give the visible group an exact viewport width so pixel rounding
-                    // cannot clip Esc when the hidden trigger is scrolled away.
-                    Row(Modifier.width(visibleWidth).fillMaxHeight(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-                        toolbar.forEach {item->key(item.id) {
-                            when(item) {
-                                ToolbarKey.CONTROL->ControlDockKey(controlled,control,readable,Modifier.weight(1f),onControl,onControlShortcut,shortcutGesture,controlItems,inputKey)
-                                ToolbarKey.ALT->DockKey("alt",controlled,alt,description="Alt",modifier=Modifier.weight(1f),icon=ChromeIcon.ALT,readable=readable,onClick=onAlt)
-                                ToolbarKey.SHIFT->ShiftDockKey(controlled,shift,Modifier.weight(1f),onShift,onShiftPress,onShiftRelease,readable=readable)
-                                ToolbarKey.ARROWS->ArrowJoystickDockKey(controlled,Modifier.weight(1f),onKey,readable,inputKey,keyboardVisible,arrowJoystickEnabled,onPrompt)
-                                ToolbarKey.PASTE->DockKey("paste",controlled && onPaste!=null,description="Paste",modifier=Modifier.weight(1f),icon=ChromeIcon.PASTE,readable=readable) {onPaste?.invoke()}
-                                ToolbarKey.ENTER->DockKey(enterAction.label,controlled,modifier=Modifier.weight(1f),icon=enterAction.icon,readable=readable) {
-                                    onEnter(enterAction)
+                    // When <=7 keys fit, keep exact viewport width so pixel rounding never clips Esc.
+                    // When >7 keys are pinned, allow smooth horizontal scrolling across all keys.
+                    val groupModifier=if(scrollNeeded) Modifier.fillMaxHeight() else Modifier.width(visibleWidth).fillMaxHeight()
+                    Row(groupModifier,horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                        toolbar.forEach {entry->key(entry.id) {
+                            val itemMod=if(scrollNeeded) {
+                                val minW=if(entry is ToolbarEntry.Builtin && entry.icon!=null) keyWidth else maxOf(keyWidth,56.dp)
+                                Modifier.widthIn(min=minW)
+                            } else Modifier.weight(1f)
+                            when(entry) {
+                                is ToolbarEntry.PinnedShortcut -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod.padding(horizontal=0.dp),readable=readable) {
+                                    onControlShortcut(entry.keys)
                                 }
-                                else->DockKey(item.label,controlled,description=if(item==ToolbarKey.TAB) "Tab key" else item.label,
-                                    modifier=Modifier.weight(1f),icon=item.icon,readable=readable,
-                                    repeat=item in listOf(ToolbarKey.BACKSPACE,ToolbarKey.DELETE,ToolbarKey.UP,ToolbarKey.DOWN,ToolbarKey.LEFT,ToolbarKey.RIGHT),inputKey=inputKey) {
-                                    if(item.controlLetter.isNotBlank()) onControlShortcut(item.controlLetter) else onKey(item.terminal)
+                                is ToolbarEntry.PinnedCommand -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod,readable=readable) {
+                                    onPinnedCommand(entry)
+                                }
+                                is ToolbarEntry.Builtin -> when(val item=entry.key) {
+                                    ToolbarKey.CONTROL->ControlDockKey(controlled,control,readable,itemMod,onControl,onControlShortcut,shortcutGesture,controlItems,inputKey)
+                                    ToolbarKey.ALT->DockKey("alt",controlled,alt,description="Alt",modifier=itemMod,icon=ChromeIcon.ALT,readable=readable,onClick=onAlt)
+                                    ToolbarKey.CMD->DockKey("cmd",controlled,cmd,description="Cmd",modifier=itemMod,icon=ChromeIcon.CMD,readable=readable,onClick=onCmd)
+                                    ToolbarKey.SHIFT->ShiftDockKey(controlled,shift,itemMod,onShift,onShiftPress,onShiftRelease,readable=readable)
+                                    ToolbarKey.ARROWS->ArrowJoystickDockKey(controlled,itemMod,onKey,readable,inputKey,keyboardVisible,arrowJoystickEnabled,onPrompt)
+                                    ToolbarKey.PASTE->DockKey("paste",controlled && onPaste!=null,description="Paste",modifier=itemMod,icon=ChromeIcon.PASTE,readable=readable) {onPaste?.invoke()}
+                                    ToolbarKey.ENTER->DockKey(enterAction.label,controlled,modifier=itemMod,icon=enterAction.icon,readable=readable) {
+                                        onEnter(enterAction)
+                                    }
+                                    else->DockKey(item.label,controlled,description=if(item==ToolbarKey.TAB) "Tab key" else item.label,
+                                        modifier=itemMod,icon=item.icon,readable=readable,
+                                        repeat=item in listOf(ToolbarKey.BACKSPACE,ToolbarKey.DELETE,ToolbarKey.UP,ToolbarKey.DOWN,ToolbarKey.LEFT,ToolbarKey.RIGHT),inputKey=inputKey) {
+                                        if(item.controlLetter.isNotBlank()) onControlShortcut(item.controlLetter) else onKey(item.terminal)
+                                    }
                                 }
                             }
                         }}
@@ -817,7 +838,7 @@ internal val activityButtonDiameter=41.dp
         .then(if(repeat) Modifier.repeatKey(enabled,inputKey,onKey=onClick) else Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)),contentAlignment=Alignment.Center) {
         val color=(if(active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f)
         if(icon!=null) ChromeSymbol(icon,Modifier.size(20.dp),color)
-        else Text(label,fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,color=color,letterSpacing=0.sp)
+        else Text(label,Modifier.padding(horizontal=6.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,color=color,letterSpacing=0.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 
