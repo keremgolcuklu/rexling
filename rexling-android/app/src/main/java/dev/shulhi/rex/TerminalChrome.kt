@@ -757,7 +757,7 @@ internal val activityButtonDiameter=41.dp
 
 @Composable internal fun KeyboardBar(controlled: Boolean,enabled: Boolean,control: Boolean,alt: Boolean,shift: Boolean,
     keyboardVisible: Boolean,onControl: ()->Unit,onAlt: ()->Unit,onShift: ()->Unit,onShiftPress: ()->Unit,onShiftRelease: (Boolean)->Unit,onKey: (String)->Unit,readable: Boolean=enabled,onControlShortcut: (String)->Unit={},inputKey: String="",shortcutGesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,arrowJoystickEnabled: Boolean=true,onPaste: (() ->Unit)?=null,onPrompt: ((Int)->Unit)?=null,toolbarKeys: List<ToolbarEntry> = ToolbarLayout.defaults,controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,showTopDivider: Boolean=true,
-    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onKeyboard: (() ->Unit)?) {
+    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onPinnedCombo: (ToolbarEntry.PinnedCombo)->Unit={},onKeyboard: (() ->Unit)?) {
     val toolbar=ToolbarLayout.normalize(toolbarKeys)
     var expanded by remember {mutableStateOf(false)}
     // The extra-key trigger lives just before Esc, outside the initial viewport.
@@ -798,6 +798,9 @@ internal val activityButtonDiameter=41.dp
                                 is ToolbarEntry.PinnedCommand -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod,readable=readable) {
                                     onPinnedCommand(entry)
                                 }
+                                is ToolbarEntry.PinnedCombo -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod,readable=readable) {
+                                    onPinnedCombo(entry)
+                                }
                                 is ToolbarEntry.Builtin -> when(val item=entry.key) {
                                     ToolbarKey.CONTROL->ControlDockKey(controlled,control,readable,itemMod,onControl,onControlShortcut,shortcutGesture,controlItems,inputKey)
                                     ToolbarKey.ALT->DockKey("alt",controlled,alt,description="Alt",modifier=itemMod,icon=ChromeIcon.ALT,readable=readable,onClick=onAlt)
@@ -807,6 +810,12 @@ internal val activityButtonDiameter=41.dp
                                     ToolbarKey.PASTE->DockKey("paste",controlled && onPaste!=null,description="Paste",modifier=itemMod,icon=ChromeIcon.PASTE,readable=readable) {onPaste?.invoke()}
                                     ToolbarKey.ENTER->DockKey(enterAction.label,controlled,modifier=itemMod,icon=enterAction.icon,readable=readable) {
                                         onEnter(enterAction)
+                                    }
+                                    ToolbarKey.SHIFT_ENTER->DockKey("⇧↵",controlled,description="Shift+Enter",modifier=itemMod,readable=readable) {
+                                        onPinnedCombo(ToolbarEntry.PinnedCombo("⇧↵","enter",shift=true))
+                                    }
+                                    ToolbarKey.SHIFT_TAB->DockKey("⇧⇥",controlled,description="Shift+Tab",modifier=itemMod,readable=readable) {
+                                        onPinnedCombo(ToolbarEntry.PinnedCombo("⇧⇥","tab",shift=true))
                                     }
                                     else->DockKey(item.label,controlled,description=if(item==ToolbarKey.TAB) "Tab key" else item.label,
                                         modifier=itemMod,icon=item.icon,readable=readable,

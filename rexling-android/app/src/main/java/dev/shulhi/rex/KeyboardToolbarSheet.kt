@@ -51,6 +51,7 @@ private enum class ToolbarPaletteTab(val label: String) {
     val latestDraft by rememberUpdatedState(draft)
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var paletteTab by rememberSaveable { mutableStateOf(ToolbarPaletteTab.KEYS) }
+    var addingCombo by remember { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<ToolbarEntry?>(null) }
     var fromToolbar by remember { mutableStateOf(false) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
@@ -285,7 +286,12 @@ private enum class ToolbarPaletteTab(val label: String) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { update(ToolbarLayout.defaults) }) { Text("Reset defaults", style = SettingsType.detail) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { addingCombo = true }, enabled = draft.size < ToolbarLayout.MAX_KEYS) {
+                            Text("+ New shortcut", style = SettingsType.detail)
+                        }
+                        TextButton(onClick = { update(ToolbarLayout.defaults) }) { Text("Reset", style = SettingsType.detail) }
+                    }
                     Button(onClick = { onSave(draft); onClose() }) { Text("Save", style = SettingsType.row) }
                 }
             }
@@ -303,6 +309,82 @@ private enum class ToolbarPaletteTab(val label: String) {
             }
         }
     }
+    if (addingCombo) {
+        ToolbarShortcutBuilderDialog(
+            onAdd = { combo ->
+                val result = if (draft.size < ToolbarLayout.MAX_KEYS) draft + combo else ToolbarLayout.assign(draft, selected, combo)
+                update(result)
+                selected = result.indexOfFirst { it.id == combo.id }.coerceAtLeast(0)
+                addingCombo = false
+            },
+            onDismiss = { addingCombo = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ToolbarShortcutBuilderDialog(
+    onAdd: (ToolbarEntry.PinnedCombo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var ctrl by remember { mutableStateOf(false) }
+    var alt by remember { mutableStateOf(false) }
+    var shift by remember { mutableStateOf(true) }
+    var cmd by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf("enter") }
+    var customName by remember { mutableStateOf("") }
+    val namedKeys = listOf(
+        "enter" to "Enter", "tab" to "Tab", "esc" to "Esc", " " to "Space",
+        "backspace" to "Bksp", "delete" to "Del", "up" to "↑", "down" to "↓", "left" to "←", "right" to "→",
+    )
+    val preview = customName.trim().ifBlank { ToolbarEntry.formatComboLabel(key, ctrl, alt, shift, cmd) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New toolbar shortcut") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Modifiers", style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = ctrl, onClick = { ctrl = !ctrl }, label = { Text("Ctrl") })
+                    FilterChip(selected = alt, onClick = { alt = !alt }, label = { Text("Alt") })
+                    FilterChip(selected = shift, onClick = { shift = !shift }, label = { Text("Shift") })
+                    FilterChip(selected = cmd, onClick = { cmd = !cmd }, label = { Text("Cmd") })
+                }
+                Text("Key (pick one or type a letter/symbol)", style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((id, label) in namedKeys) {
+                        FilterChip(selected = key == id, onClick = { key = id }, label = { Text(label) })
+                    }
+                }
+                OutlinedTextField(
+                    value = if (namedKeys.any { it.first == key }) "" else key,
+                    onValueChange = { text ->
+                        val trimmed = text.takeLast(1)
+                        if (trimmed.isNotEmpty()) key = trimmed
+                    },
+                    label = { Text("Or custom key (e.g. k, p, /)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = customName,
+                    onValueChange = { customName = it },
+                    label = { Text("Button label (optional)") },
+                    placeholder = { Text(preview) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = key.isNotEmpty(), onClick = {
+                onAdd(ToolbarEntry.PinnedCombo(customName.trim(), key, ctrl = ctrl, alt = alt, shift = shift, cmd = cmd))
+            }) { Text("Add $preview") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable private fun ToolbarButtonFace(item: ToolbarEntry) {

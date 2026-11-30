@@ -27,6 +27,7 @@ internal enum class ToolbarKey(val id: String,val label: String,val icon: Chrome
     ESCAPE("escape","Escape",ChromeIcon.ESCAPE,"esc"),
     CONTROL("control","Ctrl",ChromeIcon.CONTROL),ALT("alt","Alt",ChromeIcon.ALT),CMD("cmd","Cmd",ChromeIcon.CMD),SHIFT("shift","Shift",ChromeIcon.SHIFT),
     TAB("tab","Tab",ChromeIcon.TAB,"tab"),ARROWS("arrows","Arrows / joystick",ChromeIcon.ARROWS),ENTER("enter","Enter",ChromeIcon.ENTER,"enter"),
+    SHIFT_ENTER("shift-enter","Shift+Enter",null,"shift-enter"),SHIFT_TAB("shift-tab","Shift+Tab",null,"shift-tab"),
     PASTE("paste","Paste",ChromeIcon.PASTE),BACKSPACE("backspace","Backspace",ChromeIcon.BACKSPACE,"backspace"),
     DELETE("delete","Delete",null,"delete"),HOME("home","Home",null,"home"),END("end","End",null,"end"),
     PAGE_UP("pageup","Page Up",null,"pageup"),PAGE_DOWN("pagedown","Page Down",null,"pagedown"),INSERT("insert","Insert",null,"insert"),
@@ -69,7 +70,49 @@ internal sealed class ToolbarEntry {
         override val icon: ChromeIcon? get() = null
     }
 
+    data class PinnedCombo(
+        val name: String,
+        val key: String,
+        val ctrl: Boolean = false,
+        val alt: Boolean = false,
+        val shift: Boolean = false,
+        val cmd: Boolean = false,
+    ) : ToolbarEntry() {
+        val modBits: Int get() = (if (shift) 1 else 0) or (if (alt) 2 else 0) or (if (ctrl) 4 else 0) or (if (cmd) 8 else 0)
+        override val id: String get() = "combo:${encodePart(name)}:${encodePart(key)}:$modBits"
+        override val label: String get() = name.ifBlank { formatComboLabel(key, ctrl, alt, shift, cmd) }
+        override val icon: ChromeIcon? get() = null
+
+        fun encodeTerminalInput(): String {
+            if (key == "enter" && shift && !ctrl && !alt && !cmd) return TerminalInput.SHIFT_ENTER
+            val named = TerminalInput.key(key, control = ctrl, alt = alt, shift = shift, cmd = cmd)
+            if (named.isNotEmpty()) return named
+            return TerminalInput.modified(key, control = ctrl, alt = alt, shift = shift, cmd = cmd)
+        }
+    }
+
     companion object {
+        fun formatComboLabel(key: String, ctrl: Boolean, alt: Boolean, shift: Boolean, cmd: Boolean): String =
+            buildString {
+                if (ctrl) append("^")
+                if (alt) append("⌥")
+                if (shift) append("⇧")
+                if (cmd) append("⌘")
+                append(when (key) {
+                    "enter" -> "↵"
+                    "tab" -> "⇥"
+                    "esc" -> "Esc"
+                    "backspace" -> "⌫"
+                    "delete" -> "Del"
+                    " " -> "Space"
+                    "up" -> "↑"
+                    "down" -> "↓"
+                    "left" -> "←"
+                    "right" -> "→"
+                    else -> key.uppercase()
+                })
+            }
+
         fun fromShortcut(shortcut: ControlShortcut): PinnedShortcut =
             PinnedShortcut(shortcut.label, shortcut.keys)
 
@@ -77,6 +120,22 @@ internal sealed class ToolbarEntry {
             PinnedCommand(command.id, command.name, command.command, command.sendEnter)
 
         fun parse(token: String): ToolbarEntry? {
+            if (token.startsWith("combo:")) {
+                val parts = token.removePrefix("combo:").split(':')
+                if (parts.size != 3) return null
+                val name = decodePart(parts[0])
+                val key = decodePart(parts[1])
+                val bits = parts[2].toIntOrNull() ?: return null
+                if (key.isBlank()) return null
+                return PinnedCombo(
+                    name = name,
+                    key = key,
+                    shift = (bits and 1) != 0,
+                    alt = (bits and 2) != 0,
+                    ctrl = (bits and 4) != 0,
+                    cmd = (bits and 8) != 0,
+                )
+            }
             if (token.startsWith("shortcut:")) {
                 val parts = token.removePrefix("shortcut:").split(':')
                 if (parts.size != 2) return null

@@ -999,6 +999,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         client.paste(pinned.command)
                         if(pinned.sendEnter) client.type("\r")
                     },
+                    onPinnedCombo={combo->
+                        val encoded=combo.encodeTerminalInput()
+                        if(encoded.isNotEmpty()) client.type(encoded)
+                    },
                     onKeyboard=onKeyboard.takeUnless {sideTabs})
             }
         }

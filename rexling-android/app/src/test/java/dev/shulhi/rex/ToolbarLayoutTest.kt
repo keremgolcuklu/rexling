@@ -43,6 +43,16 @@ class ToolbarLayoutTest {
         assertEquals("\u001b[13;9u", TerminalInput.key("enter", cmd = true))
     }
 
+    @Test fun pinnedComboSupportsAnyModifierAndKey() {
+        val shiftEnter = ToolbarEntry.PinnedCombo("", "enter", shift = true)
+        val cmdK = ToolbarEntry.PinnedCombo("⌘K", "k", cmd = true)
+        assertEquals("⇧↵", shiftEnter.label)
+        assertEquals(TerminalInput.SHIFT_ENTER, shiftEnter.encodeTerminalInput())
+        assertEquals("\u001b[107;9u", cmdK.encodeTerminalInput())
+        val roundTripped = ToolbarLayout.decode(ToolbarLayout.encode(listOf(shiftEnter, cmdK)))
+        assertEquals(listOf(shiftEnter, cmdK), roundTripped)
+    }
+
     @Test fun replacingWithAnExistingKeySwapsWithoutLosingAnotherKey() {
         val esc = ToolbarEntry.Builtin(ToolbarKey.ESCAPE)
         val tab = ToolbarEntry.Builtin(ToolbarKey.TAB)
