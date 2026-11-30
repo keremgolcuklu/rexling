@@ -21,10 +21,12 @@ class BackgroundMonitorService: Service() {
     private class Monitor(var profile: ServerProfile) {var job: Job?=null;@Volatile var handle=0L;var phase="connecting";var records: List<ActivityRecord> = emptyList();var complete=false}
     private val monitors=mutableMapOf<String,Monitor>()
     private val posted=linkedMapOf<String,Pair<ServerProfile,ActivityRecord>>()
+    private val postedTerminal=linkedMapOf<String,ServerProfile>()
     private var running=false
     private var lastOngoing=""
     private val listener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->scope.launch {
         if(key in setOf(BackgroundAlerts.ENABLED,"servers","connected_servers")) refresh()
+        else if(key==BackgroundAlerts.TERMINAL_NOTIFICATIONS && !BackgroundAlerts.terminalNotificationsEnabled(preferences)) postedTerminal.keys.toList().forEach(::cancelTerminal)
         else if(key?.startsWith("activity_seen:")==true) cancelSeen()
         else if(key==CodexAttentionPolicy.ENABLED) monitors.values.forEach {accept(it,it.records,it.complete)}
     }}
@@ -41,6 +43,9 @@ class BackgroundMonitorService: Service() {
         notifications.createNotificationChannel(NotificationChannel(BackgroundAlerts.ATTENTION_CHANNEL,"Task updates",NotificationManager.IMPORTANCE_HIGH).apply {
             description="A task finishes, needs input, approval, sign-in, or fails"
         })
+        notifications.createNotificationChannel(NotificationChannel(BackgroundAlerts.TERMINAL_CHANNEL,"Terminal notifications",NotificationManager.IMPORTANCE_HIGH).apply {
+            description="Notifications sent by terminal programs (OSC 9, 99, 777)"
+        })
         preferences.registerOnSharedPreferenceChangeListener(listener)
         val filter=IntentFilter().apply {addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_USER_PRESENT)}
         if(Build.VERSION.SDK_INT>=33) registerReceiver(screenReceiver,filter,RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver,filter)
@@ -49,6 +54,25 @@ class BackgroundMonitorService: Service() {
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
         if(intent?.action==STOP) {
             preferences.edit().putBoolean(BackgroundAlerts.ENABLED,false).apply();stopSelf();return START_NOT_STICKY
+        }
+        if(intent?.action==ACTION_DISMISS_TERMINAL) {
+            intent.getStringExtra(EXTRA_TAG)?.let(::cancelTerminal)
+            if(!running) stopSelf()
+            return START_NOT_STICKY
+        }
+        if(intent?.action==ACTION_MARK_SEEN) {
+            val tag=intent.getStringExtra(EXTRA_TAG)
+            val endpoint=intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
+            val key=intent.getStringExtra(EXTRA_ATTENTION_KEY).orEmpty()
+            val version=intent.getStringExtra(EXTRA_ATTENTION_VERSION).orEmpty()
+            if(endpoint.isNotBlank() && key.isNotBlank()) {
+                val seenMap=runCatching {JSONObject(preferences.getString("activity_seen:$endpoint","{}")!!)}.getOrDefault(JSONObject())
+                seenMap.put(key,version)
+                preferences.edit().putString("activity_seen:$endpoint",seenMap.toString()).apply()
+            }
+            if(tag!=null) cancel(tag)
+            if(!running) stopSelf()
+            return START_NOT_STICKY
         }
         if(!preferences.getBoolean(BackgroundAlerts.ENABLED,false) || !BackgroundAlerts.allowed(this) || BackgroundAlerts.servers(preferences).isEmpty()) {
             stopSelf();return START_NOT_STICKY
@@ -81,6 +105,7 @@ class BackgroundMonitorService: Service() {
                     NativeBridge.command(handle,"{\"type\":\"monitor\"}")
                     NativeBridge.command(handle,JSONObject().put("type","connect").put("server",profile.endpoint).toString())
                     var revision=0L
+                    var lastTerminalSerial=0L
                     while(isActive) {
                         val next=NativeBridge.awaitUpdate(handle,revision,250)
                         check(next>=0) {"Monitor closed"}
@@ -89,10 +114,16 @@ class BackgroundMonitorService: Service() {
                         val value=JSONObject(raw);revision=value.getLong("revision")
                         val array=value.optJSONArray("activity")
                         val records=if(array==null) null else (0 until array.length()).mapNotNull {ActivityRecord.parse(array.getJSONObject(it))}
+                        val terminalArray=value.optJSONArray("terminalNotifications")
+                        val terminalItems=if(terminalArray==null) emptyList() else (0 until terminalArray.length())
+                            .mapNotNull {TerminalDesktopNotification.parse(terminalArray.optJSONObject(it))}
+                            .filter {it.serial>lastTerminalSerial}
+                        terminalItems.maxOfOrNull {it.serial}?.let {lastTerminalSerial=it}
                         withContext(Dispatchers.Main.immediate) {
                             if(monitors[profile.id]===monitor) {
                                 monitor.phase=value.optString("phase")
                                 if(monitor.phase=="connected" && records!=null && !value.optBoolean("activityLoading")) accept(monitor,records,!value.optBoolean("activityPartial") && value.optString("activityError").isBlank())
+                                if(monitor.phase=="connected" && terminalItems.isNotEmpty()) terminalItems.forEach {postTerminal(monitor.profile,it)}
                                 updateOngoing()
                             }
                         }
@@ -133,18 +164,49 @@ class BackgroundMonitorService: Service() {
         if(posted[key]?.second?.attentionVersion==record.attentionVersion && record.attentionVersion.isNotBlank()) return
         if(key !in posted && posted.size>=32) cancel(posted.keys.first())
         val uri=destinations.issue(AlertDestination(profile.id,profile.endpoint,record.session,record.block,record.attentionKey,record.attentionVersion))
-        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open=PendingIntent.getActivity(this,key.hashCode(),Intent(this,MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title="${record.stateLabel} · ${record.label.ifBlank {record.program.label}}"
         val text=listOf(profile.label,record.sessionLabel.ifBlank {record.session}).joinToString(" · ")
         val public=Notification.Builder(this,BackgroundAlerts.ATTENTION_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(if(record.state==ActivityState.DONE) "Rexling task finished" else "Rexling needs your attention").build()
-        val notification=Notification.Builder(this,BackgroundAlerts.ATTENTION_CHANNEL).setSmallIcon(R.drawable.ic_notification)
+        val builder=Notification.Builder(this,BackgroundAlerts.ATTENTION_CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(listOf(text,record.message).filter {it.isNotBlank()}.joinToString("\n")))
-            .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).build()
-        notifications.notify(key,ATTENTION_ID,notification);posted[key]=profile to record
+            .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .addAction(Notification.Action.Builder(null,"Open",open).build())
+        if(record.attentionKey.isNotBlank()) {
+            val markSeenIntent=Intent(this,BackgroundMonitorService::class.java).setAction(ACTION_MARK_SEEN)
+                .putExtra(EXTRA_TAG,key).putExtra(EXTRA_ENDPOINT,profile.endpoint)
+                .putExtra(EXTRA_ATTENTION_KEY,record.attentionKey).putExtra(EXTRA_ATTENTION_VERSION,record.attentionVersion)
+            val markSeen=PendingIntent.getService(this,key.hashCode() xor 0x5a5a,markSeenIntent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(Notification.Action.Builder(null,"Mark read",markSeen).build())
+        }
+        notifications.notify(key,ATTENTION_ID,builder.build());posted[key]=profile to record
+    }
+    private fun postTerminal(profile: ServerProfile,item: TerminalDesktopNotification) {
+        if(!background() || !BackgroundAlerts.terminalNotificationsEnabled(preferences) || !BackgroundAlerts.terminalAllowed(this)) return
+        val tag="term:${profile.id}:${item.session}:${item.block}:${item.serial}"
+        if(tag !in postedTerminal && postedTerminal.size>=24) cancelTerminal(postedTerminal.keys.first())
+        val uri=destinations.issue(AlertDestination(profile.id,profile.endpoint,item.session,item.block,"",""))
+        val open=PendingIntent.getActivity(this,tag.hashCode(),Intent(this,MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val dismissIntent=Intent(this,BackgroundMonitorService::class.java).setAction(ACTION_DISMISS_TERMINAL).putExtra(EXTRA_TAG,tag)
+        val dismiss=PendingIntent.getService(this,tag.hashCode() xor 0x3c3c,dismissIntent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val title=item.title.ifBlank {profile.label}
+        val body=item.body.ifBlank {item.title}
+        val public=Notification.Builder(this,BackgroundAlerts.TERMINAL_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Rexling terminal notification").build()
+        val builder=Notification.Builder(this,BackgroundAlerts.TERMINAL_CHANNEL).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .addAction(Notification.Action.Builder(null,"Open",open).build())
+            .addAction(Notification.Action.Builder(null,"Dismiss",dismiss).build())
+        if(item.title.isNotBlank() && profile.label.isNotBlank()) builder.setSubText(profile.label)
+        notifications.notify(tag,TERMINAL_ID,builder.build());postedTerminal[tag]=profile
     }
     private fun cancel(key: String) {notifications.cancel(key,ATTENTION_ID);posted.remove(key)}
-    private fun clearAlerts() {posted.keys.toList().forEach(::cancel)}
-    private fun cancelServer(profile: ServerProfile) {posted.filterValues {it.first.id==profile.id}.keys.toList().forEach(::cancel)}
+    private fun cancelTerminal(tag: String) {notifications.cancel(tag,TERMINAL_ID);postedTerminal.remove(tag)}
+    private fun clearAlerts() {posted.keys.toList().forEach(::cancel);postedTerminal.keys.toList().forEach(::cancelTerminal)}
+    private fun cancelServer(profile: ServerProfile) {
+        posted.filterValues {it.first.id==profile.id}.keys.toList().forEach(::cancel)
+        postedTerminal.filterValues {it.id==profile.id}.keys.toList().forEach(::cancelTerminal)
+    }
     private fun cancelSeen() {posted.toMap().forEach {(key,target)->if(seen(target.first,target.second)) cancel(key)}}
     private fun updateOngoing() {
         if(!running) return
@@ -165,5 +227,16 @@ class BackgroundMonitorService: Service() {
         monitors.clear();scope.cancel();clearAlerts();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder?=null
-    companion object {const val STOP="dev.shulhi.rex.STOP_MONITOR";const val ONGOING_ID=7100;const val ATTENTION_ID=7101}
+    companion object {
+        const val STOP="dev.shulhi.rex.STOP_MONITOR"
+        const val ACTION_DISMISS_TERMINAL="dev.shulhi.rex.DISMISS_TERMINAL_ALERT"
+        const val ACTION_MARK_SEEN="dev.shulhi.rex.MARK_ALERT_SEEN"
+        const val EXTRA_TAG="tag"
+        const val EXTRA_ENDPOINT="endpoint"
+        const val EXTRA_ATTENTION_KEY="attention_key"
+        const val EXTRA_ATTENTION_VERSION="attention_version"
+        const val ONGOING_ID=7100
+        const val ATTENTION_ID=7101
+        const val TERMINAL_ID=7102
+    }
 }

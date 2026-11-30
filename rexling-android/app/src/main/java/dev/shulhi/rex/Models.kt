@@ -47,6 +47,36 @@ data class ProgramResumeStatus(val state: String,val program: String,val reason:
 
 data class UndoTerminalClose(val serial: Long,val tab: Boolean)
 
+data class TerminalDesktopNotification(
+    val serial: Long,
+    val session: String,
+    val block: String,
+    val title: String,
+    val body: String,
+) {
+    val summary: String get() = when {
+        title.isNotBlank() && body.isNotBlank() -> "$title: $body"
+        title.isNotBlank() -> title
+        else -> body
+    }
+    companion object {
+        fun parse(o: JSONObject?): TerminalDesktopNotification? {
+            if(o==null) return null
+            val serial=o.optLong("serial",0L)
+            val title=o.optString("title").trim()
+            val body=o.optString("body").trim()
+            if(serial<=0L || (title.isEmpty() && body.isEmpty())) return null
+            return TerminalDesktopNotification(
+                serial=serial,
+                session=o.optString("session"),
+                block=o.optString("block"),
+                title=title,
+                body=body,
+            )
+        }
+    }
+}
+
 data class TerminalSearchMatch(val row: Long,val startCol: Int,val endCol: Int)
 data class TerminalSearchState(
     val block: String="",
@@ -96,6 +126,7 @@ data class AppState(
     val supportsProgramResume: Boolean=false,val programResume: ProgramResumeStatus?=null,
     val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
     val search: TerminalSearchState?=null,
+    val terminalNotifications: List<TerminalDesktopNotification> = emptyList(),
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
@@ -139,6 +170,7 @@ data class AppState(
                 supportsUndoClose=root.optBoolean("supportsUndoClose"),
                 undoClose=root.optJSONObject("undoClose")?.let {UndoTerminalClose(it.getLong("serial"),it.optBoolean("tab"))},
                 search=TerminalSearchState.parse(root.optJSONObject("search")),
+                terminalNotifications=root.optJSONArray("terminalNotifications").objects {TerminalDesktopNotification.parse(it as? JSONObject)}.filterNotNull(),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))
                 },

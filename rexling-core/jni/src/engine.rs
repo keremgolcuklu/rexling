@@ -443,6 +443,8 @@ struct Actor {
     progress_reports: BTreeMap<String,Value>,
     clipboard_serial: u64,
     clipboard: Value,
+    terminal_notification_serial: u64,
+    terminal_notifications: VecDeque<Value>,
     sessions: Value,
     windows: Value,
     screen: Option<Arc<Frame>>,
@@ -531,6 +533,8 @@ impl Actor {
             undo_close: None,
             progress_reports:BTreeMap::new(),
             clipboard_serial: 0,clipboard: Value::Null,
+            terminal_notification_serial: 0,
+            terminal_notifications: VecDeque::new(),
             sessions: json!([]),
             windows: json!([]),
             screen: None,
@@ -607,6 +611,7 @@ impl Actor {
                 "serverVersion":self.server_version, "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "undoClose":self.undo_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
+                "terminalNotifications":self.terminal_notifications,
                 "search":search,
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog,"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
@@ -941,7 +946,7 @@ impl Actor {
         self.owned_blocks.clear();
         self.retained_floating=None;
         self.mirror.clear();
-        self.progress_reports.clear();self.activity_dirty=true;
+        self.progress_reports.clear();self.terminal_notifications.clear();self.activity_dirty=true;
         self.commands.clear();self.input_acks.clear();
         self.connect_task=None;self.other_owner=false;
         self.preview_task = None;
@@ -1306,6 +1311,27 @@ impl Actor {
                     }
                     if name=="progress_report" {
                         if crate::progress::update(&mut self.progress_reports,sid,id,&block["payload"]) {self.activity_dirty=true;self.publish();}
+                        return Ok(());
+                    }
+                    if name=="desktop_notification" {
+                        let title: String = block["payload"]["title"].as_str().unwrap_or("")
+                            .chars().filter(|c| !c.is_control()).take(256).collect();
+                        let body: String = block["payload"]["body"].as_str().unwrap_or("")
+                            .chars().filter(|c| !c.is_control() || *c == '\n').take(1024).collect();
+                        if !title.trim().is_empty() || !body.trim().is_empty() {
+                            self.terminal_notification_serial += 1;
+                            if self.terminal_notifications.len() >= 16 {
+                                self.terminal_notifications.pop_front();
+                            }
+                            self.terminal_notifications.push_back(json!({
+                                "serial": self.terminal_notification_serial,
+                                "session": sid,
+                                "block": id,
+                                "title": title.trim(),
+                                "body": body.trim(),
+                            }));
+                            self.publish();
+                        }
                         return Ok(());
                     }
                     if (name=="child_exited" || (name=="process_changed" && sid!=self.selected_session)) && self.progress_reports.remove(&crate::activity::pane_key(sid,id)).is_some() {self.activity_dirty=true;self.publish();}

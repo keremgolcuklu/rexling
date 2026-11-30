@@ -301,6 +301,22 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         if(floatingMotion.restoring==id) floatingMotion.restoring=null
     }
     var dockFloatingPane by remember(displayedSession,window?.id) {mutableStateOf<String?>(null)}
+    var seenTerminalNotificationSerial by remember(model.activeServerId,state.connectionEpoch) {
+        mutableStateOf(state.terminalNotifications.maxOfOrNull {it.serial} ?: 0L)
+    }
+    var activeTerminalNotification by remember(model.activeServerId,state.connectionEpoch) {
+        mutableStateOf<TerminalDesktopNotification?>(null)
+    }
+    LaunchedEffect(state.terminalNotifications,model.terminalNotifications) {
+        val newest=state.terminalNotifications.filter {it.serial>seenTerminalNotificationSerial}.maxByOrNull {it.serial} ?: return@LaunchedEffect
+        seenTerminalNotificationSerial=newest.serial
+        if(model.terminalNotifications) activeTerminalNotification=newest
+    }
+    LaunchedEffect(activeTerminalNotification?.serial) {
+        val serial=activeTerminalNotification?.serial ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(6000)
+        if(activeTerminalNotification?.serial==serial) activeTerminalNotification=null
+    }
     val controlled=state.controlled && ready && client.hasScreen
     fun showKeyboard() {if(!controlled) client.takeControl() else terminalView?.keyboard()}
     fun toggleKeyboard() {if(controlled && keyboardVisible) terminalView?.hideKeyboard() else showKeyboard()}
@@ -624,6 +640,25 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),LocalContentColor.current)
                         }},
                     ) {Text(if(close.tab) "Tab closed" else "Pane closed")}
+                }
+                activeTerminalNotification?.takeIf {!paneObscured}?.let {notif->
+                    val isDifferentTarget=notif.session.isNotBlank() && (notif.session!=displayedSession || (notif.block.isNotBlank() && notif.block!=chosen))
+                    Snackbar(
+                        modifier=Modifier.align(Alignment.BottomCenter).widthIn(max=420.dp).padding(horizontal=12.dp)
+                            .padding(bottom=if(tabLayout.side) 62.dp else 110.dp),
+                        action=if(isDifferentTarget) ({
+                            TextButton(onClick={
+                                client.openPane(notif.session,notif.block)
+                                activeTerminalNotification=null
+                            },colors=ButtonDefaults.textButtonColors(contentColor=SnackbarDefaults.actionColor)) {Text("Open")}
+                        }) else null,
+                        dismissAction={IconButton(onClick={activeTerminalNotification=null},
+                            modifier=Modifier.semantics {contentDescription="Dismiss notification"}) {
+                            ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),LocalContentColor.current)
+                        }},
+                    ) {
+                        Text(notif.summary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    }
                 }
                 if(terminalSearchOpen && client.hasScreen) {
                     TerminalSearchBar(
@@ -1167,6 +1202,13 @@ private fun getClipboard(context: Context)=context.getSystemService(Context.CLIP
                     else if(Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else if(BackgroundAlerts.allowed(context)) {model.setBackgroundAlerts(true);denied=false} else denied=true
                 },enabled=model.servers.any {model.serverStatuses[it.id]?.maintained==true})
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end=12.dp)) {
+                    Text("Terminal notifications (OSC 9 / 777)",style=SettingsType.row)
+                    Text("Show alerts sent by terminal apps in-app and while background monitoring is on.",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked=model.terminalNotifications,onCheckedChange=model::setTerminalNotifications)
             }
             if(model.servers.none {model.serverStatuses[it.id]?.maintained==true}) Text("Connect a server to enable alerts.",style=SettingsType.detail)
             if(denied || (model.backgroundAlerts && !BackgroundAlerts.allowed(context))) {

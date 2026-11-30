@@ -62,13 +62,20 @@ internal class AlertDestinations(private val preferences: SharedPreferences) {
 
 internal object BackgroundAlerts {
     const val ENABLED="background_alerts"
+    const val TERMINAL_NOTIFICATIONS="terminal_notifications"
     const val MONITOR_CHANNEL="background_monitor"
     const val ATTENTION_CHANNEL="attention"
+    const val TERMINAL_CHANNEL="terminal_notifications"
     val foreground=kotlinx.coroutines.flow.MutableStateFlow(false)
     fun preferences(context: Context)=context.getSharedPreferences("rex",0)
+    fun terminalNotificationsEnabled(preferences: SharedPreferences): Boolean = preferences.getBoolean(TERMINAL_NOTIFICATIONS,true)
     fun allowed(context: Context): Boolean {
         val manager=context.getSystemService(NotificationManager::class.java)
         return manager.areNotificationsEnabled() && (manager.getNotificationChannel(ATTENTION_CHANNEL)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
+    }
+    fun terminalAllowed(context: Context): Boolean {
+        val manager=context.getSystemService(NotificationManager::class.java)
+        return manager.areNotificationsEnabled() && (manager.getNotificationChannel(TERMINAL_CHANNEL)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
     }
     fun servers(preferences: SharedPreferences): List<ServerProfile> {
         val desired=preferences.getStringSet("connected_servers",emptySet()).orEmpty()

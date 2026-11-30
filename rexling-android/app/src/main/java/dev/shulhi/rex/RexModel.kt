@@ -98,14 +98,20 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal var backgroundAlerts by mutableStateOf(preferences.getBoolean(BackgroundAlerts.ENABLED,false))
         private set
+    internal var terminalNotifications by mutableStateOf(BackgroundAlerts.terminalNotificationsEnabled(preferences))
+        private set
     internal var notificationNotice by mutableStateOf("")
     private var pendingAlert: AlertDestination?=null
-    private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->if(key==BackgroundAlerts.ENABLED) {
-        viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false)}
-    }}
+    private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
+        if(key==BackgroundAlerts.ENABLED) viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false)}
+        else if(key==BackgroundAlerts.TERMINAL_NOTIFICATIONS) viewModelScope.launch {terminalNotifications=BackgroundAlerts.terminalNotificationsEnabled(preferences)}
+    }
     internal fun setBackgroundAlerts(enabled: Boolean) {
         backgroundAlerts=enabled;preferences.edit {putBoolean(BackgroundAlerts.ENABLED,enabled)}
         BackgroundAlerts.reconcile(getApplication())
+    }
+    internal fun setTerminalNotifications(enabled: Boolean) {
+        terminalNotifications=enabled;preferences.edit {putBoolean(BackgroundAlerts.TERMINAL_NOTIFICATIONS,enabled)}
     }
     internal fun openAlert(target: AlertDestination) {
         val profile=servers.firstOrNull {it.id==target.serverId && it.endpoint==target.endpoint}
@@ -119,7 +125,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if(!state.connected || !foreground) return
         pendingAlert=null
         if(state.sessions.none {it.id==target.session}) {notificationNotice="That session is no longer available.";return}
-        client.markAttentionSeen(target.attentionKey,target.attentionVersion)
+        if(target.attentionKey.isNotBlank()) client.markAttentionSeen(target.attentionKey,target.attentionVersion)
         client.openPane(target.session,target.block);showActivity(false)
     }
     internal val themes by lazy {ThemeCatalog.load(application)}
