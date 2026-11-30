@@ -75,13 +75,14 @@ jobs:
             "ndk;30.0.16248370"
 
       - name: Configure release signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          KEYSTORE_FILE="$RUNNER_TEMP/rexling-dev.jks"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
-          echo "REXLING_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/rexling-dev.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "REXLING_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          fi
 
       - name: Run unit tests & build APK
         env:
