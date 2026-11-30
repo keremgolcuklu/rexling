@@ -78,9 +78,9 @@ jobs:
         run: |
           BUILD_TYPE="${{ inputs.build_type || 'release' }}"
           if [ "$BUILD_TYPE" = "debug" ]; then
-            ./rexling-android/scripts/gradle.sh :app:testDebugUnitTest :app:assembleDebug
+            ./rexling-android/scripts/gradle.sh :app:testDebugUnitTest :app:assembleDebug -PsideBySide=true
           else
-            ./rexling-android/scripts/gradle.sh :app:testDebugUnitTest :app:shareRelease
+            ./rexling-android/scripts/gradle.sh :app:testDebugUnitTest :app:shareRelease -PsideBySide=true
           fi
 
       - name: Upload Release APK

@@ -35,6 +35,12 @@ android {
         buildConfigField("boolean","LOCAL_CHANGES",modified.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
+        if(providers.gradleProperty("sideBySide").orNull=="true") {
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Rexling Dev"
+        } else {
+            manifestPlaceholders["appLabel"] = "@string/app_name"
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
