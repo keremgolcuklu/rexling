@@ -87,6 +87,11 @@ data class RexActionItem(
     val source: String,
 ) {
     val displayTitle: String get() = title.ifBlank { name }
+    /**
+     * Per Rex `client.keymap` spec: block methods have no `title` (bindable, not menu items),
+     * while block actions have a `title` and `lua` actions are user-defined in init.lua.
+     */
+    val isPaletteVisible: Boolean get() = kind == "lua" || (kind == "block" && title.isNotBlank())
     companion object {
         fun parse(o: JSONObject?): RexActionItem? {
             if(o==null) return null

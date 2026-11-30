@@ -762,7 +762,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
         ) {
             buildList {
-                val rexItems=state.rexActions.filter {it.kind=="lua" || it.kind=="block"}
+                val rexItems=state.rexActions.filter {it.isPaletteVisible}
                     .sortedBy {if(it.kind=="lua") 0 else 1}
                 for(action in rexItems) {
                     val shortcut=RexKeyBindings.shortcutForAction(state.rexBindings,action.name)

@@ -30,6 +30,11 @@ class RexActionsTest {
                   "name": "com.superlogical.terminal.reset",
                   "kind": "block",
                   "title": "Reset Terminal"
+                },
+                {
+                  "name": "com.superlogical.fs.download_begin",
+                  "kind": "block",
+                  "description": "Internal RPC method without title"
                 }
               ],
               "rexBindings": [
@@ -75,10 +80,13 @@ class RexActionsTest {
             """.trimIndent(),
         )
 
-        assertEquals(2, state.rexActions.size)
+        assertEquals(3, state.rexActions.size)
         assertEquals("Dev Layout", state.rexActions[0].displayTitle)
         assertEquals("lua", state.rexActions[0].kind)
         assertEquals("init.lua:14", state.rexActions[0].source)
+        assertTrue(state.rexActions[0].isPaletteVisible)
+        assertTrue(state.rexActions[1].isPaletteVisible)
+        assertFalse(state.rexActions[2].isPaletteVisible)
 
         assertEquals(2, state.rexBindings.size)
         assertEquals(listOf("ctrl+a", "c"), state.rexBindings[1].keys)
