@@ -504,8 +504,8 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun jumpLastSession() { if(state.value.sessions.any { it.id==lastSessionId }) selectSession(lastSessionId) }
     fun refreshSessionDetails() { if(state.value.connected) command("sessions_info") }
     internal fun requestPaneCatalog(open: Boolean) {command("pane_catalog","open" to open)}
-    fun prefetchPanes(ids: List<String>) {
-        if(state.value.connected && !state.value.creating) command("peek","session" to state.value.selectedSession,"ids" to org.json.JSONArray(ids))
+    fun prefetchPanes(ids: List<String>,overview: Boolean=false) {
+        if(state.value.connected && !state.value.creating) command("peek","session" to state.value.selectedSession,"ids" to org.json.JSONArray(ids),"overview" to overview)
     }
     fun renameSession(id: String,label: String): Boolean {
         val current=state.value

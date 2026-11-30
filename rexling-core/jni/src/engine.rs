@@ -1549,13 +1549,14 @@ impl Actor {
                 {
                     return Ok(());
                 }
+                let limit = if value["overview"] == true { 12 } else { 2 };
                 let ids: Vec<String> = value["ids"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
                     .filter(|id| pane_window(&self.windows,id).is_some() && minimized_pane(&self.windows,id).is_none())
-                    .take(2)
+                    .take(limit)
                     .map(str::to_owned)
                     .collect();
                 if !ids.is_empty() {

@@ -176,6 +176,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var fontPicker by remember {mutableStateOf(false)}
     var menuFocusSearch by remember {mutableStateOf(false)}
     var terminalSearchOpen by remember {mutableStateOf(false)}
+    var tabOverview by remember {mutableStateOf(false)}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
     val context=LocalContext.current
     var networkAction by remember {mutableStateOf<(() ->Unit)?>(null)}
@@ -387,17 +388,24 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     // A modal drawer holds window focus until it closes. Keep the keyboard request until the terminal can receive it.
     val windowFocused=LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,terminalSearchOpen,windowFocused) {
+    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,terminalSearchOpen,tabOverview,windowFocused) {
         val view=terminalView
-        if(windowFocused && !menu && !terminalSearchOpen && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
+        if(windowFocused && !menu && !terminalSearchOpen && !tabOverview && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
             view.keyboard()
             client.keyboardShown()
         }
     }
+    LaunchedEffect(tabOverview,windows,state.connected,displayedSession) {
+        if(!tabOverview || !state.connected) return@LaunchedEffect
+        val targets=windows.mapNotNull {tab->tab.blocks.getOrNull(client.tabPaneIndex(tab))?.id ?: tab.blocks.firstOrNull()?.id}
+            .filter {it.isNotBlank() && it!=liveBlock}
+            .distinct()
+        if(targets.isNotEmpty()) client.prefetchPanes(targets,overview=true)
+    }
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
-    val workspaceBackdrop=rememberBackdropCapture(menu || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(menu || tabOverview || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     if(workspaceBackdrop && tiles!=null) DisposableEffect(client) {
         client.setMirrorObscured(true)
         onDispose {client.setMirrorObscured(false)}
@@ -415,6 +423,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             true
         } else if(event.type==KeyEventType.KeyDown && event.key==Key.F && ((event.isCtrlPressed && event.isShiftPressed) || event.isMetaPressed) && client.hasScreen) {
             if(terminalSearchOpen) {terminalSearchOpen=false;client.clearSearch()} else terminalSearchOpen=true
+            true
+        } else if(event.type==KeyEventType.KeyDown && event.key==Key.O && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed) && windows.isNotEmpty()) {
+            tabOverview=!tabOverview
             true
         } else false
     }.then(if(workspaceBackdrop) Modifier.hazeSource(workspaceHaze) else Modifier),color=MaterialTheme.colorScheme.background) {
@@ -461,7 +472,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         color=MaterialTheme.colorScheme.onErrorContainer,fontSize=11.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
                     val tabActions: @Composable (Boolean)->Unit={vertical->
                         TerminalActions(state.connected && state.selectedSession.isNotBlank(),model.connectedCount>0,
-                            {model.showActivity(true)},{picker="tabs"},attentionCount=activityBadges.elsewhere,
+                            {model.showActivity(true)},{tabOverview=true},attentionCount=activityBadges.elsewhere,
                             vertical=vertical,keyboard=keyboardAction)
                     }
                     val railBackdrop=remember(tabLayout.position) {PaneSwipeBackdrop(tabLayout.position)}
@@ -688,7 +699,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     })
                 }
                 add(CommandPaletteItem("pane:activity","Open Activity","Agent tasks and alerts",CommandCategory.PANES,ChromeIcon.EYE,listOf("agents","status","notifications")) {model.showActivity(true)})
-                add(CommandPaletteItem("pane:switcher","Browse tabs & panes","",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("windows","layout")) {picker="tabs"})
+                add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),enabled=windows.isNotEmpty()) {tabOverview=true})
+                add(CommandPaletteItem("pane:switcher","Manage tabs & panes","Reorder, rename, split, and dock",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("windows","layout","list")) {picker="tabs"})
 
                 windows.forEachIndexed {index,tab->
                     if(tab.id!=window?.id) {
@@ -820,6 +832,26 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     if(servers) ServersSheet(model,hazeState=workspaceHaze){servers=false}
     if(addServer) ServerEditor(null,onClose={addServer=false},onSave={label,url,icon->model.saveServer(null,label,url,icon)})
+    if(tabOverview) TabOverviewSheet(
+        sessionLabel=sessionLabel.orEmpty(),
+        windows=windows,
+        selectedWindow=window?.id.orEmpty(),
+        programs=state.programs,
+        titles=state.titles,
+        directories=state.directories,
+        workingBlocks=state.workingBlocks,
+        tabAttention=activityBadges.tabs,
+        selectedPane=client::tabPaneIndex,
+        frameForBlock={blockId->if(blockId==liveBlock) client.terminal.value else client.paneFrames[blockId]},
+        enabled=ready,
+        canCreateTab=ready && state.selectedSession.isNotBlank(),
+        onSelectTab={client.selectWindow(it)},
+        onNewTab={client.createTab()},
+        onCloseTab={closeTarget=closeTabTarget(it)},
+        onOpenList={picker="tabs"},
+        onDismiss={tabOverview=false},
+        hazeState=workspaceHaze,
+    )
     // One drawer for sessions, tabs and panes; each entry point opens it on its own page.
     if(picker=="sessions" || picker=="tabs" || picker=="panes") TabPaneSwitcher(windows,window?.id.orEmpty(),chosen,
         state.programs,state.titles,state.directories,client::tabPaneIndex,ready,
