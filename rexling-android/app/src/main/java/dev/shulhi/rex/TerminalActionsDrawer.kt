@@ -3,6 +3,7 @@ package dev.shulhi.rex
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,15 +13,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,15 +60,56 @@ internal data class TerminalDrawerAction(
     hazeState: HazeState? = null,
     showProgramResume: Boolean = false,
     programResume: ProgramResumeStatus? = null,
+    paletteItems: List<CommandPaletteItem> = emptyList(),
+    autoFocusSearch: Boolean = false,
 ) {
     fun dispatch(action: () -> Unit) {
         onDismiss()
         action()
     }
+    var query by remember { mutableStateOf("") }
+    val searchResults = remember(paletteItems, query) {
+        if (query.isBlank()) emptyList() else CommandPaletteSearch.filter(paletteItems, query)
+    }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocusSearch) {
+        if (autoFocusSearch) runCatching { focusRequester.requestFocus() }
+    }
     SettingsDrawer(title, "Close terminal menu", onDismiss, hazeState, subtitle = subtitle.ifBlank { null }, headerActions = {
         ChromeButton(ChromeIcon.SETTINGS, "Preferences") { dispatch(onPreferences) }
     }) {
         val colors = MaterialTheme.colorScheme
+        if (paletteItems.isNotEmpty()) {
+            CommandPaletteSearchField(
+                query = query,
+                onQuery = { query = it },
+                onSubmit = { searchResults.firstOrNull()?.let { dispatch(it.run) } },
+                onEscape = { if (query.isNotEmpty()) query = "" else onDismiss() },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp)
+                    .focusRequester(focusRequester),
+            )
+        }
+        if (query.isNotBlank()) {
+            if (searchResults.isEmpty()) {
+                Text(
+                    "No matching commands.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    style = SettingsType.paneDetail,
+                    color = colors.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 480.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    items(searchResults, key = { it.id }) { item ->
+                        CommandPaletteRow(item) { dispatch(item.run) }
+                    }
+                }
+            }
+        } else {
         Column(
             Modifier.weight(1f, fill = false).fillMaxWidth()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp),
@@ -119,6 +170,7 @@ internal data class TerminalDrawerAction(
                     }
                 }
             }
+        }
         }
     }
 }

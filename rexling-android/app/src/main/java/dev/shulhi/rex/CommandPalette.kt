@@ -3,8 +3,6 @@ package dev.shulhi.rex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -15,8 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -28,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
 
 internal enum class CommandCategory(val label: String) {
     ACTIONS("Actions"),
@@ -124,63 +119,7 @@ internal object CommandPaletteSearch {
     }
 }
 
-@Composable internal fun CommandPaletteSheet(
-    items: List<CommandPaletteItem>,
-    hazeState: HazeState? = null,
-    onDismiss: () -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    val results = remember(items, query) { CommandPaletteSearch.filter(items, query) }
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-    fun execute(item: CommandPaletteItem) {
-        onDismiss()
-        item.run()
-    }
-    SettingsDrawer(
-        title = "Command palette",
-        closeDescription = "Close command palette",
-        onClose = onDismiss,
-        hazeState = hazeState,
-    ) {
-        val colors = MaterialTheme.colorScheme
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 560.dp)
-                .padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CommandPaletteSearchField(
-                query = query,
-                onQuery = { query = it },
-                onSubmit = { results.firstOrNull()?.let(::execute) },
-                onEscape = onDismiss,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-            )
-            if (results.isEmpty()) {
-                Text(
-                    "No matching commands.",
-                    Modifier.padding(vertical = 16.dp, horizontal = 4.dp),
-                    style = SettingsType.paneDetail,
-                    color = colors.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                ) {
-                    items(results, key = { it.id }) { item ->
-                        CommandPaletteRow(item) { execute(item) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable private fun CommandPaletteSearchField(
+@Composable internal fun CommandPaletteSearchField(
     query: String,
     onQuery: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -240,7 +179,7 @@ internal object CommandPaletteSearch {
     )
 }
 
-@Composable private fun CommandPaletteRow(item: CommandPaletteItem, onClick: () -> Unit) {
+@Composable internal fun CommandPaletteRow(item: CommandPaletteItem, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
