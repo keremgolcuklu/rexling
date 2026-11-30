@@ -74,7 +74,20 @@ jobs:
             "build-tools;36.0.0" \
             "ndk;30.0.16248370"
 
+      - name: Configure release signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          KEYSTORE_FILE="$RUNNER_TEMP/rexling-dev.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+          echo "REXLING_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
       - name: Run unit tests & build APK
+        env:
+          REXLING_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          REXLING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          REXLING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           BUILD_TYPE="${{ inputs.build_type || 'release' }}"
           if [ "$BUILD_TYPE" = "debug" ]; then

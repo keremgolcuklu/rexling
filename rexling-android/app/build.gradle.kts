@@ -48,6 +48,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { jniLibs { useLegacyPackaging = false } }
+    signingConfigs {
+        val keystorePath=providers.environmentVariable("REXLING_KEYSTORE_PATH").orNull
+        if(!keystorePath.isNullOrBlank()) {
+            create("ciRelease") {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("REXLING_KEYSTORE_PASSWORD").orNull?.takeIf {it.isNotBlank()} ?: "rexling-dev"
+                keyAlias = providers.environmentVariable("REXLING_KEY_ALIAS").orNull?.takeIf {it.isNotBlank()} ?: "rexling"
+                keyPassword = providers.environmentVariable("REXLING_KEY_PASSWORD").orNull?.takeIf {it.isNotBlank()} ?: storePassword
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             // A disposable package for on-device rendering tests; never touches the installed app's settings.
@@ -55,7 +66,7 @@ android {
         }
         release {
             // Preserve the installed prototype identity for local release upgrades.
-            signingConfig=signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("ciRelease") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
