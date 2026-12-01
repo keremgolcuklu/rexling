@@ -549,6 +549,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             .then(if(panelShown) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))) {
             SessionHeader(sessionStrip,currentSessionKey,state.connected,model.sessionTargets.isNotEmpty(),
                 blocks.map {state.programs[it.id] ?: ProgramIdentity.Loading},blocks.indexOfFirst {it.id==chosen}.coerceAtLeast(0),{picker="sessions"},model::selectSessionTarget,model::jumpLastSession,
+                onTabOverview={if(windows.isNotEmpty()) tabOverview=true else picker="sessions"},
                 serverIcons=model.sessionTargets.associate {it.key to it.server.icon}+(currentSessionKey to model.activeServer.icon),
                 working=chosen in state.workingBlocks,title=paneTitle,directory=state.directories[chosen].orEmpty(),collapseForIme=keyboardInsets.takeIf {keyboardHeader},
                 alwaysCompact=compactHeaderMode==CompactHeaderMode.ALWAYS,
@@ -576,6 +577,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         DropdownMenu(
                             expanded=quickMenu,
                             onDismissRequest={quickMenu=false},
+                            shape=RoundedCornerShape(18.dp),
                             containerColor=colors.surface,
                             tonalElevation=0.dp,
                         ) {
@@ -854,7 +856,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     onDismiss={dismissedUndo=it},
                     hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
-                        .padding(bottom=if(tabLayout.side) 66.dp else 112.dp),
+                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && keyboardVisible)) 66.dp else 112.dp),
                 )
                 val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
                 val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&

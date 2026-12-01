@@ -318,7 +318,8 @@ internal enum class CompactHeaderMode(val label: String) {
 @Composable internal fun SessionHeader(sessions: List<SessionItem>, selectedId: String,
     connected: Boolean, enabled: Boolean,
     programs: List<ProgramIdentity>, paneIndex: Int,
-    onSessions: ()->Unit, onSelect: (String)->Unit, onLast: ()->Unit, title: String="", working: Boolean=false, expanded: Boolean=false,
+    onSessions: ()->Unit, onSelect: (String)->Unit, onLast: ()->Unit, onTabOverview: (()->Unit)?=null,
+    title: String="", working: Boolean=false, expanded: Boolean=false,
     serverIcons: Map<String,ServerIcon> = emptyMap(), collapseForIme: WindowInsets?=null, onHeaderHeightSaved: (Int)->Unit={},
     headerHaze: HazeState?=null,onHeaderOverlap: ((Int)->Unit)?=null,iconSlotWidth: androidx.compose.ui.unit.Dp=HeaderIconSlotWidth,
     topCutout: IntRect?=null,alwaysCompact: Boolean=false,directory: String="",
@@ -388,7 +389,11 @@ internal enum class CompactHeaderMode(val label: String) {
             Box(Modifier.width(iconSlotWidth).height(36.dp).clipToBounds().semantics(mergeDescendants=true) {
                 contentDescription="Session program icon";stateDescription=if(working) "Working" else "Idle"
                 if(enabled && looping) customActions=listOf(CustomAccessibilityAction("Next session") {selectNeighbour(1)},CustomAccessibilityAction("Previous session") {selectNeighbour(-1)})
-            }.pointerInput(enabled,sessionIds,selectedId) {
+            }.combinedClickable(role=Role.Button,
+                onClickLabel=if(onTabOverview!=null) "Tab overview" else "Open session drawer",
+                onLongClick=onLast,
+                onClick={onTabOverview?.invoke() ?: onSessions()},
+            ).pointerInput(enabled,sessionIds,selectedId) {
                 if(enabled && looping) {
                     var distance=Offset.Zero
                     detectDragGestures(onDragStart={distance=Offset.Zero;iconAnimation?.cancel();iconDragY=iconSettle.value;iconDragging=true},
@@ -405,7 +410,8 @@ internal enum class CompactHeaderMode(val label: String) {
             }
             Spacer(Modifier.width(9.dp))
         }
-        Column(Modifier.weight(1f).padding(top=4.dp,bottom=4.dp,start=if(expanded) 9.dp else 0.dp).then(if(expanded) Modifier else Modifier.combinedClickable(role=Role.Button,
+        val splitHeaderTap=!expanded && onTabOverview!=null
+        Column(Modifier.weight(1f).padding(top=4.dp,bottom=4.dp,start=if(expanded) 9.dp else 0.dp).then(if(expanded || splitHeaderTap) Modifier else Modifier.combinedClickable(role=Role.Button,
             onClickLabel="Open session drawer",onLongClick=onLast,onClick=onSessions)),verticalArrangement=Arrangement.Center) {
             if(!expanded) {
                 val showDir=directory.isNotBlank() && !paneTitle.contains(directory,ignoreCase=true)
@@ -420,7 +426,9 @@ internal enum class CompactHeaderMode(val label: String) {
                     pop()
                 } else androidx.compose.ui.text.AnnotatedString(paneTitle)
                 Text(headerText,style=headingStyle,maxLines=1,
-                    overflow=TextOverflow.Ellipsis,modifier=Modifier.fillMaxWidth().height(titleHeight).layout {measurable,constraints->
+                    overflow=TextOverflow.Ellipsis,modifier=Modifier.fillMaxWidth().height(titleHeight)
+                        .then(if(splitHeaderTap) Modifier.combinedClickable(role=Role.Button,onClickLabel="Tab overview",onLongClick=onLast,onClick={onTabOverview?.invoke()}) else Modifier)
+                        .layout {measurable,constraints->
                         // Fallback/emoji metrics must not move the ordinary title text.
                         val text=measurable.measure(constraints.copy(minHeight=0,maxHeight=Constraints.Infinity))
                         layout(text.width,constraints.maxHeight,mapOf(FirstBaseline to titleBaseline)) {
@@ -428,7 +436,8 @@ internal enum class CompactHeaderMode(val label: String) {
                         }
                     })
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().height(if(expanded) 42.dp else sessionHeight)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(if(expanded) 42.dp else sessionHeight)
+                .then(if(splitHeaderTap) Modifier.combinedClickable(role=Role.Button,onClickLabel="Open session drawer",onLongClick=onLast,onClick=onSessions) else Modifier)) {
                 val pageWidth=if(expanded) 160.dp else maxWidth.coerceAtLeast(40.dp)
                 val pagePadding=if(expanded) ((maxWidth-pageWidth)/2).coerceAtLeast(0.dp) else 0.dp
                 Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
@@ -452,6 +461,9 @@ internal enum class CompactHeaderMode(val label: String) {
                                 fontWeight=FontWeight.Bold,color=scheme.onSurface) else contextStyle
                             HeaderContextLine(item?.label ?: if(connected) "Sessions" else "Connect",
                                 directory=directory.takeIf {active && !expanded}.orEmpty(),style=style,modifier=Modifier.weight(1f,fill=false))
+                            if(splitHeaderTap && (active || item==null)) {
+                                ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(10.dp),scheme.onSurfaceVariant.copy(alpha=.7f))
+                            }
                         }
                     }
                     if(expanded && sessions.size>1) PositionDots(logicalPage(pager.currentPage),sessions.size,Modifier.height(5.dp))
@@ -636,24 +648,26 @@ private val workingPhase by lazy {
             if(velocity!=0f) {list.scrollBy(velocity*speed*dt);drag.cross(velocity,list)}
         }
     }
-    Row(strip,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(floatingPill) 8.dp else 0.dp)) {
-        if(!floatingPill) newTabButton()
-        if(floatingPill) {
-            // Rex iOS style: centered compact floating glass capsule hugging its icon tabs (no stretched empty bar!)
-            Box(Modifier.weight(1f).fillMaxHeight(),contentAlignment=Alignment.Center) {
-                Row(
-                    verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(8.dp),
-                ) {
-                    BoxWithConstraints(
-                        Modifier
-                            .widthIn(max=280.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pillBg)
-                            .border(0.75.dp,pillBorder,RoundedCornerShape(999.dp))
-                            .padding(horizontal=4.dp,vertical=3.dp),
+    if(floatingPill) {
+        // Rex iOS style: true screen-centered compact floating glass capsule hugging its icon tabs,
+        // shifting left only if many tabs would collide with the trailing action buttons.
+        Layout(
+            contents=listOf(
+                {
+                    Row(
+                        verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp),
                     ) {
+                        BoxWithConstraints(
+                            Modifier
+                                .weight(1f,fill=false)
+                                .widthIn(max=280.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(pillBg)
+                                .border(0.75.dp,pillBorder,RoundedCornerShape(999.dp))
+                                .padding(horizontal=4.dp,vertical=3.dp),
+                        ) {
                         LaunchedEffect(selectedId,reorderKey,index,maxWidth) {
                             if(index>=0 && drag.id==null) list.animateScrollToItem(index)
                         }
@@ -776,9 +790,27 @@ private val workingPhase by lazy {
                     }
                     newTabButton()
                 }
-            }
-            actions()
-        } else {
+            },
+            {
+                Row(verticalAlignment=Alignment.CenterVertically) { actions() }
+            },
+        ),
+        modifier=strip,
+    ) { children, constraints ->
+        val gap=8.dp.roundToPx()
+        val trailing=children[1].single().measure(constraints.copy(minWidth=0,minHeight=0))
+        val centerMaxWidth=(constraints.maxWidth-trailing.width-gap).coerceAtLeast(0)
+        val center=children[0].single().measure(constraints.copy(minWidth=0,maxWidth=centerMaxWidth,minHeight=0))
+        val width=constraints.maxWidth
+        val height=maxOf(center.height,trailing.height).coerceIn(constraints.minHeight,constraints.maxHeight)
+        val centerX=((width-center.width)/2).coerceAtMost(width-trailing.width-gap-center.width).coerceAtLeast(0)
+        layout(width,height) {
+            center.placeRelative(centerX,(height-center.height)/2)
+            trailing.placeRelative(width-trailing.width,(height-trailing.height)/2)
+        }
+    }
+    } else Row(strip,verticalAlignment=Alignment.CenterVertically) {
+        newTabButton()
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val density=LocalDensity.current.density
             val widths=remember(maxWidth,contentWidths,index,density) {tabWidths(maxWidth.value,contentWidths,index,density)}
@@ -912,7 +944,6 @@ private val workingPhase by lazy {
             }
         }
         actions()
-        }
     }
 }
 
