@@ -59,28 +59,40 @@ internal fun WorkspaceHomeScreen(
     activeDirectories: Map<String, String>,
     activeWorkingBlocks: Set<String>,
     tabAttention: Map<String, Int>,
+    activitySources: List<ActivitySource>,
     activityUnreadCount: Int,
     onSelectActiveWindow: (String) -> Unit,
     onSelectSession: (String) -> Unit,
     onSelectCatalogPane: (PaneCatalogTarget) -> Unit,
+    onOpenActivityTarget: (ActivityTarget) -> Unit,
+    onRefreshActivity: () -> Unit,
     onNewTabInSession: (SessionTarget) -> Unit,
     onNewSession: () -> Unit,
     onOpenServers: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenActivity: () -> Unit,
     onOpenCommandPalette: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() <= 0.5f
+    var activityMode by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var collapsedSessions by remember { mutableStateOf(setOf<String>()) }
+    var collapsedActivity by remember { mutableStateOf(setOf<String>()) }
     val searchFocus = remember { FocusRequester() }
 
-    BackHandler(enabled = searchOpen) {
-        query = ""
-        searchOpen = false
+    BackHandler(enabled = searchOpen || activityMode) {
+        if (searchOpen) {
+            query = ""
+            searchOpen = false
+        } else {
+            activityMode = false
+        }
+    }
+
+    LaunchedEffect(activityMode) {
+        if (activityMode) onRefreshActivity()
     }
 
     LaunchedEffect(searchOpen) {
@@ -176,6 +188,102 @@ internal fun WorkspaceHomeScreen(
                     }
                 }
 
+                if (activityMode) {
+                    val allTargets = activitySources.flatMap { source ->
+                        ActivityCatalog.records(source, ActivityFilter.ALL).map { ActivityTarget(source.server, it) }
+                    }.filter { target ->
+                        if (query.isBlank()) true
+                        else listOf(target.record.label, target.record.sessionLabel, target.server.label)
+                            .any { it.contains(query, ignoreCase = true) }
+                    }
+                    val needsYou = allTargets.filter { it.record.state in listOf(ActivityState.BLOCKED, ActivityState.ERROR) }
+                    val workingList = allTargets.filter { it.record.state == ActivityState.WORKING }
+                    val doneList = allTargets.filter { it.record.state == ActivityState.DONE }
+                    val sections = listOf(
+                        Triple("needs-you", "Needs you", needsYou),
+                        Triple("working", "Working", workingList),
+                        Triple("done", "Done", doneList),
+                    ).filter { it.third.isNotEmpty() }
+
+                    if (sections.isEmpty()) {
+                        item(key = "activity-empty") {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    if (query.isBlank()) "No recent activity" else "No matching activity",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    "Working, waiting, and finished tasks across your hosts appear here.",
+                                    fontSize = 13.sp,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        sections.forEach { (sectionKey, sectionTitle, targets) ->
+                            val collapsed = sectionKey in collapsedActivity && query.isBlank()
+                            item(key = "act:$sectionKey") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable(role = Role.Button) {
+                                                collapsedActivity = if (collapsed) collapsedActivity - sectionKey else collapsedActivity + sectionKey
+                                            }
+                                            .padding(horizontal = 2.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            sectionTitle,
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        ChromeSymbol(
+                                            ChromeIcon.CHEVRON,
+                                            Modifier.size(14.dp).rotate(if (collapsed) -90f else 0f),
+                                            colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = !collapsed,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut(),
+                                    ) {
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(cardBg)
+                                                .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp)),
+                                        ) {
+                                            targets.forEachIndexed { idx, target ->
+                                                HomeActivityRow(
+                                                    target = target,
+                                                    onClick = { onOpenActivityTarget(target) },
+                                                )
+                                                if (idx < targets.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+                                                        thickness = 0.5.dp,
+                                                        color = dividerColor,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 if (groups.isEmpty() && disconnectedServers.isEmpty()) {
                     item(key = "empty-hosts") {
                         Column(
@@ -467,6 +575,7 @@ internal fun WorkspaceHomeScreen(
                         }
                     }
                 }
+                }
             }
 
             // Rex iOS-style floating bottom bar: (Settings) on left, (Search | Palette) + (Activity) on right
@@ -538,14 +647,18 @@ internal fun WorkspaceHomeScreen(
                         Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(glassBg)
-                            .border(0.75.dp, glassBorder, CircleShape)
-                            .clickable(role = Role.Button, onClick = onOpenActivity)
-                            .semantics { contentDescription = "Activity" },
+                            .background(if (activityMode) colors.primary else glassBg)
+                            .border(0.75.dp, if (activityMode) colors.primary else glassBorder, CircleShape)
+                            .clickable(role = Role.Button) { activityMode = !activityMode }
+                            .semantics { contentDescription = if (activityMode) "Show sessions" else "Show activity" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        ChromeSymbol(ChromeIcon.EYE, Modifier.size(21.dp), colors.onSurface)
-                        if (activityUnreadCount > 0) {
+                        ChromeSymbol(
+                            ChromeIcon.EYE,
+                            Modifier.size(21.dp),
+                            if (activityMode) colors.onPrimary else colors.onSurface,
+                        )
+                        if (!activityMode && activityUnreadCount > 0) {
                             Box(
                                 Modifier
                                     .align(Alignment.TopEnd)
@@ -595,21 +708,27 @@ private fun HomeTabRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(42.dp).height(32.dp), contentAlignment = Alignment.Center) {
-            ProgramStack(programs, paneIndex, framed = true, fixedSlot = true)
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            ProgramStack(programs, paneIndex, framed = true, fixedSlot = false)
         }
-        if (working && !title.startsWithBrailleSpinner()) {
-            BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 14.sp)
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (working && !title.startsWithBrailleSpinner()) {
+                BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 14.sp)
+            }
+            Text(
+                labelText,
+                modifier = Modifier.weight(1f, fill = false),
+                fontSize = 15.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            labelText,
-            modifier = Modifier.weight(1f),
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
         if (unread) {
             Box(
                 Modifier
@@ -623,5 +742,90 @@ private fun HomeTabRow(
             Modifier.size(13.dp).rotate(-90f),
             colors.onSurfaceVariant.copy(alpha = 0.55f),
         )
+    }
+}
+
+@Composable
+private fun HomeActivityRow(
+    target: ActivityTarget,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val record = target.record
+    val working = record.state == ActivityState.WORKING
+    val age = remember(record.timestamp, working) { formatRelativeAge(record.timestamp, working) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            ProgramIcon(record.program, Modifier.size(30.dp))
+        }
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (working && !record.label.startsWithBrailleSpinner()) {
+                    BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 13.sp)
+                }
+                Text(
+                    record.label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    record.sessionLabel.ifBlank { target.server.label },
+                    modifier = Modifier.weight(1f),
+                    fontSize = 13.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (age.isNotEmpty()) {
+                    Text(
+                        age,
+                        fontSize = 12.sp,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        ChromeSymbol(
+            ChromeIcon.CHEVRON,
+            Modifier.size(13.dp).rotate(-90f),
+            colors.onSurfaceVariant.copy(alpha = 0.55f),
+        )
+    }
+}
+
+private fun formatRelativeAge(timestampMs: Long, working: Boolean): String {
+    if (working) return "now"
+    if (timestampMs <= 0L) return ""
+    val diffSec = ((System.currentTimeMillis() - timestampMs) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "now"
+        diffSec < 3600L -> "${diffSec / 60L}m"
+        diffSec < 86400L -> "${diffSec / 3600L}h"
+        else -> "${diffSec / 86400L}d"
     }
 }

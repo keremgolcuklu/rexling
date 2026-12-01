@@ -966,6 +966,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             activeDirectories=state.directories,
             activeWorkingBlocks=state.workingBlocks,
             tabAttention=activityBadges.tabs,
+            activitySources=model.activitySources,
             activityUnreadCount=activityBadges.elsewhere,
             onSelectActiveWindow={windowId->
                 client.selectWindow(windowId)
@@ -978,6 +979,11 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             onSelectCatalogPane={target->
                 if(model.openCatalogPane(target)) homeOpen=false
             },
+            onOpenActivityTarget={target->
+                homeOpen=false
+                model.openActivity(target)
+            },
+            onRefreshActivity=model::refreshActivity,
             onNewTabInSession={target->
                 if(target.key==currentSessionKey) {
                     client.createTab()
@@ -989,7 +995,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             onNewSession={newSession=true},
             onOpenServers={servers=true},
             onOpenSettings={preferencesOpen=true},
-            onOpenActivity={model.showActivity(true)},
             onOpenCommandPalette={menuFocusSearch=true;menu=true},
             onRefresh={
                 model.refreshPaneCatalog()

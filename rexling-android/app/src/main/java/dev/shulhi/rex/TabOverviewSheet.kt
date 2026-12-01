@@ -343,43 +343,8 @@ internal object TabOverviewLayout {
                                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                                     Text("No open tabs.", style = SettingsType.paneDetail, color = colors.onSurfaceVariant)
                                 }
-                            } else if (windows.size == 1) {
-                                // Rex iOS single-tab hero card
-                                val tab = windows.first()
-                                val activeBlock = tab.blocks.getOrNull(selectedPane(tab)) ?: tab.blocks.firstOrNull()
-                                val program = programs[activeBlock?.id] ?: ProgramIdentity.Loading
-                                val tabTitle = program.tabTitle(
-                                    tab.label,
-                                    activeBlock?.label.orEmpty(),
-                                    1,
-                                    titles[activeBlock?.id].orEmpty(),
-                                )
-                                Box(
-                                    Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(Modifier.widthIn(max = 310.dp).fillMaxWidth()) {
-                                        TabOverviewCard(
-                                            title = tabTitle,
-                                            directory = directories[activeBlock?.id].orEmpty(),
-                                            program = program,
-                                            tabPrograms = tabPrograms(tab),
-                                            paneIndex = selectedPane(tab),
-                                            paneCount = tab.blocks.size,
-                                            selected = tab.id == selectedWindow,
-                                            working = tab.blocks.any { it.id in workingBlocks },
-                                            unread = (tabAttention[tab.id] ?: 0) > 0,
-                                            screen = activeBlock?.id?.let(frameForBlock),
-                                            palette = palette,
-                                            aspectRatio = 0.68f,
-                                            enabled = enabled,
-                                            onSelect = { dispatch { onSelectTab(tab.id) } },
-                                            onClose = { dispatch { onCloseTab(tab) } },
-                                        )
-                                    }
-                                }
                             } else {
-                                // Rex iOS 2-column (or 3/4 on wide screens) card grid
+                                // Consistent top-left grid layout for 1 or more tabs
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(columns),
                                     modifier = Modifier.fillMaxSize(),
