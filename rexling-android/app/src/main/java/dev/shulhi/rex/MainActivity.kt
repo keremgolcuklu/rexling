@@ -331,6 +331,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var composerOpen by remember(model.activeServerId,displayedSession) {mutableStateOf(false)}
     var composerDraft by remember(model.activeServerId,displayedSession,chosen) {mutableStateOf("")}
     var diagnosticsOpen by remember {mutableStateOf(false)}
+    var homeOpen by rememberSaveable {mutableStateOf(false)}
     val bellHaptic=androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(window?.id) {
         val currentWin=window?.id
@@ -374,7 +375,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         })
         else -> null
     }
-    val paneObscured=menu || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
+    val paneObscured=homeOpen || menu || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
     val zoomed=window?.zoomed.orEmpty()
     val activityPaneIds=remember(chosen,tiles,floatingOverlay,zoomed) {activityPaneCandidates(chosen,tiles,floatingOverlay,zoomed)}
     val display=client.displayLayout.collectAsState()
@@ -432,6 +433,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalSearchOpen=false
         client.clearSearch()
     }
+    BackHandler(!homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu && picker.isEmpty() && !preferencesOpen && !servers && !model.activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards && !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings && !fontPicker && !alerts && !newSession && !addServer && closeTarget==null && paletteRename==null && dockFloatingPane==null && state.activePrompt==null) {
+        terminalView?.hideKeyboard()
+        homeOpen=true
+    }
     LaunchedEffect(palette) { model.updateTerminalTheme(palette) }
     LaunchedEffect(state.connected,state.selectedSession,state.selectedBlock,state.windows,navigation.pending) {
         client.openPreferredTerminal();client.rememberCurrentTerminal()
@@ -451,9 +456,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     // A modal drawer holds window focus until it closes. Keep the keyboard request until the terminal can receive it.
     val windowFocused=LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,terminalSearchOpen,tabOverview,windowFocused) {
+    LaunchedEffect(controlled,client.keyboardRequest,terminalView,displayedBlock,menu,terminalSearchOpen,tabOverview,homeOpen,windowFocused) {
         val view=terminalView
-        if(windowFocused && !menu && !terminalSearchOpen && !tabOverview && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
+        if(windowFocused && !homeOpen && !menu && !terminalSearchOpen && !tabOverview && controlled && view!=null && client.keyboardRequest.isNotEmpty() && client.keyboardRequest==displayedBlock) {
             view.keyboard()
             client.keyboardShown()
         }
@@ -550,8 +555,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             .then(if(panelShown) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))) {
             SessionHeader(sessionStrip,currentSessionKey,state.connected,model.sessionTargets.isNotEmpty(),
                 blocks.map {state.programs[it.id] ?: ProgramIdentity.Loading},blocks.indexOfFirst {it.id==chosen}.coerceAtLeast(0),{picker="sessions"},model::selectSessionTarget,model::jumpLastSession,
+                onBack={terminalView?.hideKeyboard();homeOpen=true},
                 onPanes={picker="panes"},
-                onTabOverview={if(windows.isNotEmpty()) tabOverview=true else picker="sessions"},
+                onTabOverview={if(windows.isNotEmpty()) tabOverview=true else homeOpen=true},
                 serverIcons=model.sessionTargets.associate {it.key to it.server.icon}+(currentSessionKey to model.activeServer.icon),
                 working=chosen in state.workingBlocks,title=paneTitle,directory=state.directories[chosen].orEmpty(),collapseForIme=keyboardInsets.takeIf {keyboardHeader},
                 alwaysCompact=compactHeaderMode==CompactHeaderMode.ALWAYS,
@@ -914,6 +920,61 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             }
         }
     }
+    androidx.compose.animation.AnimatedVisibility(
+        visible=homeOpen,
+        enter=androidx.compose.animation.fadeIn(),
+        exit=androidx.compose.animation.fadeOut(),
+    ) {
+        DisposableEffect(model) {
+            model.showPaneCatalog(true)
+            model.refreshSessionDetails()
+            onDispose { model.showPaneCatalog(false) }
+        }
+        WorkspaceHomeScreen(
+            servers=model.servers,
+            sessionTargets=model.sessionTargets,
+            paneCatalogSources=model.paneCatalogSources,
+            activeServerId=model.activeServerId,
+            activeSessionKey=currentSessionKey,
+            activeWindowId=activeWindowId,
+            activeWindows=windows,
+            activePanePrograms=client::tabPrograms,
+            activeSelectedPane=client::tabPaneIndex,
+            activeTitles=state.titles,
+            activeDirectories=state.directories,
+            activeWorkingBlocks=state.workingBlocks,
+            tabAttention=activityBadges.tabs,
+            activityUnreadCount=activityBadges.elsewhere,
+            onSelectActiveWindow={windowId->
+                client.selectWindow(windowId)
+                homeOpen=false
+            },
+            onSelectSession={sessionKey->
+                model.selectSessionTarget(sessionKey)
+                homeOpen=false
+            },
+            onSelectCatalogPane={target->
+                if(model.openCatalogPane(target)) homeOpen=false
+            },
+            onNewTabInSession={target->
+                if(target.key==currentSessionKey) {
+                    client.createTab()
+                } else {
+                    model.selectSessionTarget(target.key)
+                }
+                homeOpen=false
+            },
+            onNewSession={newSession=true},
+            onOpenServers={servers=true},
+            onOpenSettings={preferencesOpen=true},
+            onOpenActivity={model.showActivity(true)},
+            onOpenCommandPalette={menuFocusSearch=true;menu=true},
+            onRefresh={
+                model.refreshPaneCatalog()
+                model.refreshSessionDetails()
+            },
+        )
+    }
     state.activePrompt?.let {prompt->
         val actionTitle=state.rexActions.firstOrNull {it.name==prompt.action}?.displayTitle.orEmpty()
         RexPromptDialog(
@@ -1145,7 +1206,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             autoFocusSearch=menuFocusSearch,
         )
     }
-    if(model.activityVisible) ActivitySheet(model.activitySources,model::refreshActivity,model::openActivity,onClose={model.showActivity(false)},onSeen=model::markActivitySeen,onMarkAll=model::markAllActivitySeen,hazeState=workspaceHaze)
+    if(model.activityVisible) ActivitySheet(model.activitySources,model::refreshActivity,{item->homeOpen=false;model.openActivity(item)},onClose={model.showActivity(false)},onSeen=model::markActivitySeen,onMarkAll=model::markAllActivitySeen,hazeState=workspaceHaze)
     NetworkPrompts()
     if(sshKeysSettings) SshKeysSheet(onClose={sshKeysSettings=false},hazeState=workspaceHaze)
     if(networkSettings) NetworkSheet(model.activeServer,state.connected,hazeState=workspaceHaze) {networkSettings=false}

@@ -319,7 +319,7 @@ internal enum class CompactHeaderMode(val label: String) {
     connected: Boolean, enabled: Boolean,
     programs: List<ProgramIdentity>, paneIndex: Int,
     onSessions: ()->Unit, onSelect: (String)->Unit, onLast: ()->Unit,
-    onPanes: (()->Unit)?=null, onTabOverview: (()->Unit)?=null,
+    onBack: (()->Unit)?=null, onPanes: (()->Unit)?=null, onTabOverview: (()->Unit)?=null,
     title: String="", working: Boolean=false, expanded: Boolean=false,
     serverIcons: Map<String,ServerIcon> = emptyMap(), collapseForIme: WindowInsets?=null, onHeaderHeightSaved: (Int)->Unit={},
     headerHaze: HazeState?=null,onHeaderOverlap: ((Int)->Unit)?=null,iconSlotWidth: androidx.compose.ui.unit.Dp=HeaderIconSlotWidth,
@@ -387,7 +387,25 @@ internal enum class CompactHeaderMode(val label: String) {
     }
     val full: @Composable ()->Unit={SessionHeaderRow(Modifier.heightIn(min=44.dp),topCutout,{if(!expanded) menu()}) {
         if(!expanded) {
-            Box(Modifier.width(iconSlotWidth).height(36.dp).clipToBounds().semantics(mergeDescendants=true) {
+            if(onBack!=null) {
+                val dark=scheme.surface.luminance()<=.5f
+                Box(
+                    Modifier
+                        .padding(start=10.dp)
+                        .size(36.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(scheme.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
+                        .border(0.5.dp,scheme.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),androidx.compose.foundation.shape.CircleShape)
+                        .clickable(role=Role.Button,onClick=onBack)
+                        .semantics {contentDescription="Workspace home"},
+                    contentAlignment=Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(16.dp).graphicsLayer {rotationZ=90f},scheme.onSurface)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            val effectiveIconSlot=if(onBack!=null) 42.dp else iconSlotWidth
+            Box(Modifier.width(effectiveIconSlot).height(36.dp).clipToBounds().semantics(mergeDescendants=true) {
                 contentDescription="Session program icon";stateDescription=if(working) "Working" else "Idle"
                 if(enabled && looping) customActions=listOf(CustomAccessibilityAction("Next session") {selectNeighbour(1)},CustomAccessibilityAction("Previous session") {selectNeighbour(-1)})
             }.combinedClickable(role=Role.Button,
@@ -403,17 +421,23 @@ internal enum class CompactHeaderMode(val label: String) {
                         onDragEnd={settleIcon();if(abs(distance.y)>=iconSwipeDistance && abs(distance.y)>abs(distance.x)*1.5f) selectNeighbour(if(distance.y<0) 1 else -1)})
                 }
             },contentAlignment=Alignment.Center) {
-                Box(Modifier.offset(x=2.dp).graphicsLayer {
+                Box(Modifier.offset(x=if(onBack!=null) 0.dp else 2.dp).graphicsLayer {
                     val y=if(iconDragging) iconDragY else iconSettle.value
                     val progress=(abs(y)/iconTravel).coerceIn(0f,1f)
                     translationY=y;scaleX=1f-.06f*progress;scaleY=scaleX;alpha=1f-.25f*progress
                 }) {ProgramStack(programs,paneIndex,framed=true,fixedSlot=true)}
             }
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(if(onBack!=null) 8.dp else 9.dp))
         }
-        val splitHeaderTap=!expanded && onTabOverview!=null
-        Column(Modifier.weight(1f).padding(top=4.dp,bottom=4.dp,start=if(expanded) 9.dp else 0.dp).then(if(expanded || splitHeaderTap) Modifier else Modifier.combinedClickable(role=Role.Button,
-            onClickLabel="Open session drawer",onLongClick=onLast,onClick=onSessions)),verticalArrangement=Arrangement.Center) {
+        val unifiedOverviewTap=!expanded && onBack!=null && onTabOverview!=null
+        val splitHeaderTap=!expanded && onBack==null && onTabOverview!=null
+        Column(Modifier.weight(1f).padding(top=4.dp,bottom=4.dp,start=if(expanded) 9.dp else 0.dp).then(
+            when {
+                expanded || splitHeaderTap -> Modifier
+                unifiedOverviewTap -> Modifier.combinedClickable(role=Role.Button,onClickLabel="Tab overview",onLongClick=onLast,onClick={onTabOverview?.invoke()})
+                else -> Modifier.combinedClickable(role=Role.Button,onClickLabel="Open session drawer",onLongClick=onLast,onClick=onSessions)
+            },
+        ),verticalArrangement=Arrangement.Center) {
             if(!expanded) {
                 val showDir=directory.isNotBlank() && !paneTitle.contains(directory,ignoreCase=true)
                 val headerText=if(showDir) androidx.compose.ui.text.buildAnnotatedString {
@@ -462,7 +486,7 @@ internal enum class CompactHeaderMode(val label: String) {
                                 fontWeight=FontWeight.Bold,color=scheme.onSurface) else contextStyle
                             HeaderContextLine(item?.label ?: if(connected) "Sessions" else "Connect",
                                 directory=directory.takeIf {active && !expanded}.orEmpty(),style=style,modifier=Modifier.weight(1f,fill=false))
-                            if(splitHeaderTap && (active || item==null)) {
+                            if((splitHeaderTap || unifiedOverviewTap) && (active || item==null)) {
                                 ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(10.dp),scheme.onSurfaceVariant.copy(alpha=.7f))
                             }
                         }
