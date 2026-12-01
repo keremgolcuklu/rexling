@@ -573,6 +573,16 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             contentAlignment=Alignment.Center,
                         ) {
                             ChromeSymbol(ChromeIcon.MORE,Modifier.size(18.dp),colors.onSurface)
+                            if(model.floatingTabBar && !tabLayout.side && activityBadges.elsewhere>0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x=(-5).dp,y=5.dp)
+                                        .size(7.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(colors.primary),
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded=quickMenu,
@@ -615,6 +625,13 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             }
                             TerminalMenuItem("Tab overview",ChromeIcon.SPLIT,enabled=windows.isNotEmpty()) {
                                 quickMenu=false;tabOverview=true
+                            }
+                            TerminalMenuItem(
+                                if(activityBadges.elsewhere>0) "Activity (${activityBadges.elsewhere})" else "Activity",
+                                ChromeIcon.EYE,
+                                enabled=model.connectedCount>0,
+                            ) {
+                                quickMenu=false;model.showActivity(true)
                             }
                             TerminalMenuItem("Command palette",ChromeIcon.CMD,enabled=true) {
                                 quickMenu=false;menuFocusSearch=true;menu=true
@@ -797,11 +814,15 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     }
                     if(state.connected || state.phase=="preview" || client.hasScreen) {
                         WorkspaceBottomBar(model,client,state,windows,activeWindowId,displayedSession,
-                            tabLayout.side,extendUnderNav,changingSession,!workspaceBackdrop,activityBadges.tabs,bellWindows,
-                            manualUnreadWindows,{w->
+                            panes=carouselBlocks,activePaneId=chosen,paneAttention=activityBadges.panes,
+                            onSelectPane=::openPane,onSplitPane={split,id->client.createPane(split,id)},
+                            onClosePane={closeTarget=closePaneTarget(it)},
+                            sideTabs=tabLayout.side,extendUnderNav=extendUnderNav,changingSession=changingSession,
+                            animateWorking=!workspaceBackdrop,tabAttention=activityBadges.tabs,bellWindows=bellWindows,
+                            manualUnreadWindows=manualUnreadWindows,onToggleUnread={w->
                                 manualUnreadWindows=if(w.id in manualUnreadWindows) manualUnreadWindows-w.id else manualUnreadWindows+w.id
                             },
-                            controlled,ready,keyboardVisible,keyTarget,toolbarHeight,
+                            controlled=controlled,ready=ready,keyboardVisible=keyboardVisible,keyTarget=keyTarget,toolbarHeight=toolbarHeight,
                             composerOpen=composerOpen,
                             onToggleComposer={composerOpen=!composerOpen},
                             onCommandPalette={menuFocusSearch=true;menu=true},
@@ -817,7 +838,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             bottom=when {
                                 !state.connected -> 16.dp
                                 tabLayout.side -> 58.dp
-                                model.floatingTabBar && keyboardVisible -> 56.dp
+                                model.floatingTabBar && composerOpen -> 58.dp
                                 floating.isNotEmpty() && !composerOpen -> 148.dp
                                 else -> 104.dp
                             },
@@ -856,7 +877,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     onDismiss={dismissedUndo=it},
                     hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
-                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && keyboardVisible)) 66.dp else 112.dp),
+                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && composerOpen)) 66.dp else 108.dp),
                 )
                 val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
                 val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&
@@ -1269,6 +1290,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
 
 @Composable private fun WorkspaceBottomBar(
     model: RexModel,client: RexConnection,state: AppState,windows: List<WindowItem>,activeWindowId: String,session: String,
+    panes: List<BlockItem>,activePaneId: String,paneAttention: Map<String,Int>,
+    onSelectPane: (String)->Unit,onSplitPane: (PaneSplit,String)->Unit,onClosePane: (BlockItem)->Unit,
     sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
     manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
@@ -1284,21 +1307,39 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     )
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
-        val showBottomTabs=!sideTabs && !(model.floatingTabBar && keyboardVisible)
-        if(showBottomTabs) TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
-            panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
-            paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
-            paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
-            onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
-            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,
-            manualUnreadWindows=manualUnreadWindows,onToggleUnread=onToggleUnread,
-            floatingPill=model.floatingTabBar,paneProgress={window->
-                state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
-                    ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
-            },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->
-                val block=window.blocks.getOrNull(client.tabPaneIndex(window))
-                block!=null && state.programs[block.id]?.pending==false
-            },onNewTab=client::createTab,actions=actions)
+        if(!sideTabs && model.floatingTabBar) {
+            if(!composerOpen && panes.isNotEmpty()) {
+                FloatingPanePill(
+                    panes=panes,
+                    selectedId=activePaneId,
+                    enabled=state.connected && !state.creating && !changingSession,
+                    programs=state.programs,
+                    titles=state.titles,
+                    workingBlocks=state.workingBlocks,
+                    progress=state.terminalProgress,
+                    unreadPanes=paneAttention,
+                    animateWorking=animateWorking,
+                    onSelect=onSelectPane,
+                    onSplit=onSplitPane,
+                    onClose=onClosePane,
+                )
+            }
+        } else if(!sideTabs) {
+            TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
+                panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
+                paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
+                paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
+                onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
+                tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,
+                manualUnreadWindows=manualUnreadWindows,onToggleUnread=onToggleUnread,
+                floatingPill=false,paneProgress={window->
+                    state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
+                        ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
+                },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->
+                    val block=window.blocks.getOrNull(client.tabPaneIndex(window))
+                    block!=null && state.programs[block.id]?.pending==false
+                },onNewTab=client::createTab,actions=actions)
+        }
         Box(Modifier.fillMaxWidth().then(if(model.toolbarWithKeyboardOnly)
             Modifier.keyboardRevealed(WindowInsets.ime,WindowInsets.navigationBars) {toolbarHeight[0]=it} else Modifier)) {
             KeyboardToolbarTheme(model.toolbarSystemColors,coverNavigation=toolbarCoversNavigation) {
