@@ -638,16 +638,148 @@ private val workingPhase by lazy {
     }
     Row(strip,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(floatingPill) 8.dp else 0.dp)) {
         if(!floatingPill) newTabButton()
-        val capsuleModifier=if(floatingPill) {
-            Modifier.weight(1f).fillMaxHeight()
-                .clip(RoundedCornerShape(999.dp))
-                .background(pillBg)
-                .border(0.75.dp,pillBorder,RoundedCornerShape(999.dp))
-                .padding(horizontal=4.dp,vertical=3.dp)
+        if(floatingPill) {
+            // Rex iOS style: centered compact floating glass capsule hugging its icon tabs (no stretched empty bar!)
+            Box(Modifier.weight(1f).fillMaxHeight(),contentAlignment=Alignment.Center) {
+                Row(
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                ) {
+                    BoxWithConstraints(
+                        Modifier
+                            .widthIn(max=280.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg)
+                            .border(0.75.dp,pillBorder,RoundedCornerShape(999.dp))
+                            .padding(horizontal=4.dp,vertical=3.dp),
+                    ) {
+                        LaunchedEffect(selectedId,reorderKey,index,maxWidth) {
+                            if(index>=0 && drag.id==null) list.animateScrollToItem(index)
+                        }
+                        LazyRow(
+                            Modifier.wrapContentWidth().fillMaxHeight().clipToBounds().semantics {contentDescription="Tabs"}
+                                .pointerInput(enabled,reorderKey,ids,sign) {
+                                    if(enabled) detectTabDrag(
+                                        start={point->
+                                            val x=if(sign>0) point.x else size.width-point.x
+                                            val started=drag.start(currentWindows.map {it.id},list,x)
+                                            if(started) {menuId=null;haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
+                                            started
+                                        },
+                                        move={amount->drag.move(amount.x*sign,viewConfiguration.touchSlop,list)},
+                                        cancel={drag.cancel()},
+                                        end={
+                                            val id=drag.id
+                                            if(id!=null) {
+                                                if(drag.changed()) {val i=drag.order.indexOf(id);move(id,drag.order.getOrNull(i+1))}
+                                                else if(!drag.moved) menuId=id
+                                            }
+                                            drag.cancel()
+                                        },
+                                    )
+                                },
+                            state=list,
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(windows,key={_,w->w.id}) {i,w->
+                                val windowIndex by rememberUpdatedState(i)
+                                fun moveBy(delta: Int): Boolean {
+                                    val target=windowIndex+delta
+                                    if(target !in windows.indices) return false
+                                    val reordered=ids.toMutableList().apply {removeAt(windowIndex);add(target,w.id)}
+                                    return onMove(w.id,reordered.getOrNull(target+1))
+                                }
+                                val leftLabel=if(sign>0) "Move left" else "Move right"
+                                val rightLabel=if(sign>0) "Move right" else "Move left"
+                                val active=w.id==selectedId
+                                val unread=tabAttention(w)
+                                val progress=paneProgress(w)
+                                val indicatorColor=terminalProgressColor(progress)
+                                val busy=paneWorking(w) || progress?.busy==true
+                                val breathe=active && animateWorking && if(progress!=null) progress.busy && progress.percent==null else busy
+                                val workPhase=rememberWorkingPhase(breathe)
+                                val programs=panePrograms(w)
+                                val pane=selectedPane(w)
+                                val program=programs.getOrNull(pane) ?: ProgramIdentity.Loading
+                                val title=program.tabTitle(w.label,w.blocks.getOrNull(pane)?.label.orEmpty(),i+1,paneTitle(w,pane))
+                                val iconInset=(36.dp-programStackPaintedWidth(programs.size))/2
+                                val tabBg=when {
+                                    drag.id==w.id && drag.moved -> MaterialTheme.colorScheme.surfaceVariant
+                                    active -> colors.onSurface.copy(alpha=if(dark) 0.16f else 0.10f)
+                                    else -> Color.Transparent
+                                }
+                                Box(Modifier.animateItem(fadeInSpec=null,fadeOutSpec=null,placementSpec=if(drag.id==w.id) null else androidx.compose.animation.core.spring())
+                                    .zIndex(if(drag.id==w.id) 1f else 0f)
+                                    .graphicsLayer {translationX=drag.translation(w.id,list)*sign}) {
+                                    Box(
+                                        Modifier
+                                            .height(34.dp)
+                                            .width(42.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(tabBg)
+                                            .drawWithContent {
+                                                drawContent()
+                                                if(active && (progress!=null || breathe)) {
+                                                    val pad=10.dp.toPx()
+                                                    val bar=Size((size.width-pad*2).coerceAtLeast(0f),markerHeight.toPx())
+                                                    val origin=Offset(pad,size.height-bar.height-markerBottom.toPx())
+                                                    val brightness=if(breathe) workingBarBrightness(workPhase.value) else 1f
+                                                    drawTabMarker(indicatorColor,origin,bar,progress?.percent,brightness)
+                                                }
+                                            }
+                                            .semantics(mergeDescendants=true) {contentDescription="Tab $title, ${program.label}"+(progress?.let {", ${it.description}"} ?: if(busy) ", working" else "")}
+                                            .semantics {
+                                                selected=active
+                                                if(unread>0) stateDescription="$unread new activity items"
+                                                if(enabled) {
+                                                    onLongClick("Tab options") {menuId=w.id;true}
+                                                    customActions=buildList {
+                                                        if(windowIndex>0) add(CustomAccessibilityAction(leftLabel) {moveBy(-1)})
+                                                        if(windowIndex<windows.lastIndex) add(CustomAccessibilityAction(rightLabel) {moveBy(1)})
+                                                    }
+                                                }
+                                            }
+                                            .clickable(enabled=enabled,role=Role.Tab,onClick={onSelect(w.id)}),
+                                        contentAlignment=Alignment.Center,
+                                    ) {
+                                        Box(Modifier.semantics {testTag="Tab program icon ${w.id}"}) {
+                                            ProgramStack(programs,pane,fixedSlot=true)
+                                            if(unread>0 || w.id in manualUnreadWindows) {
+                                                Box(Modifier.offset(x=32.dp-iconInset,y=(-.5).dp).size(8.dp)
+                                                    .border(1.5.dp,MaterialTheme.colorScheme.background,androidx.compose.foundation.shape.CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape)
+                                                    .semantics {testTag="Tab unread dot ${w.id}"})
+                                            } else if(w.id in bellWindows) {
+                                                Box(Modifier.offset(x=28.dp-iconInset,y=(-2).dp).size(13.dp)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer,androidx.compose.foundation.shape.CircleShape)
+                                                    .border(1.dp,MaterialTheme.colorScheme.background,androidx.compose.foundation.shape.CircleShape),
+                                                    contentAlignment=Alignment.Center) {
+                                                    ChromeSymbol(ChromeIcon.BELL,Modifier.size(9.dp),MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    androidx.compose.material3.DropdownMenu(menuId==w.id,{menuId=null},containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
+                                        TerminalMenuItem(leftLabel,ChromeIcon.LEFT,enabled=enabled && windowIndex>0,onClick={menuId=null;moveBy(-1)})
+                                        TerminalMenuItem(rightLabel,ChromeIcon.RIGHT,enabled=enabled && windowIndex<windows.lastIndex,onClick={menuId=null;moveBy(1)})
+                                        if(onToggleUnread!=null) {
+                                            val marked=w.id in manualUnreadWindows
+                                            TerminalMenuItem(if(marked) "Mark as read" else "Mark as unread",ChromeIcon.EYE,enabled=enabled,onClick={menuId=null;onToggleUnread(w)})
+                                        }
+                                        TerminalMenuItem("Close tab",ChromeIcon.CLOSE,enabled=enabled,onClick={menuId=null;onClose(w)})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    newTabButton()
+                }
+            }
+            actions()
         } else {
-            Modifier.weight(1f).fillMaxHeight()
-        }
-        BoxWithConstraints(capsuleModifier) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val density=LocalDensity.current.density
             val widths=remember(maxWidth,contentWidths,index,density) {tabWidths(maxWidth.value,contentWidths,index,density)}
             LaunchedEffect(selectedId,reorderKey,index,widths,maxWidth) {
@@ -779,8 +911,8 @@ private val workingPhase by lazy {
                 }
             }
         }
-        if(floatingPill) newTabButton()
         actions()
+        }
     }
 }
 
@@ -835,7 +967,9 @@ internal val activityButtonDiameter=41.dp
     enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onPinnedCombo: (ToolbarEntry.PinnedCombo)->Unit={},
     onCommandPalette: (() -> Unit)?=null,composerOpen: Boolean=false,onToggleComposer: (() -> Unit)?=null,
     onKeyboard: (() ->Unit)?) {
-    val toolbar=ToolbarLayout.normalize(toolbarKeys)
+    val allToolbar=ToolbarLayout.normalize(toolbarKeys)
+    val arrowInRightCapsule=onKeyboard!=null && allToolbar.any {it is ToolbarEntry.Builtin && it.key==ToolbarKey.ARROWS}
+    val toolbar=if(arrowInRightCapsule) allToolbar.filterNot {it is ToolbarEntry.Builtin && it.key==ToolbarKey.ARROWS} else allToolbar
     var expanded by remember {mutableStateOf(false)}
     val colors=MaterialTheme.colorScheme
     val dark=colors.surface.luminance()<=.5f
@@ -971,15 +1105,28 @@ internal val activityButtonDiameter=41.dp
                 }
             }
             if(onKeyboard!=null) {
-                Box(
+                Row(
                     Modifier
                         .fillMaxHeight()
                         .clip(capsuleShape)
                         .background(capsuleBg)
                         .border(0.75.dp,capsuleBorder,capsuleShape)
-                        .padding(horizontal=2.dp),
-                    contentAlignment=Alignment.Center,
+                        .padding(horizontal=3.dp,vertical=3.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(2.dp),
                 ) {
+                    if(arrowInRightCapsule) {
+                        ArrowJoystickDockKey(
+                            controlled,
+                            Modifier.width(34.dp),
+                            onKey,
+                            readable,
+                            inputKey,
+                            keyboardVisible,
+                            arrowJoystickEnabled,
+                            onPrompt,
+                        )
+                    }
                     TerminalKeyboardButton(controlled,enabled,keyboardVisible,readable,inputKey,onPaste,onKeyboard)
                 }
             }

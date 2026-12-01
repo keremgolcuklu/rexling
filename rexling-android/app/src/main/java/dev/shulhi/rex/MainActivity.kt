@@ -556,18 +556,71 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 iconSlotWidth=headerIconSlot,topCutout=topCutout,modifier=Modifier.zIndex(1f),menu={
                     val colors=MaterialTheme.colorScheme
                     val dark=colors.surface.luminance()<=.5f
-                    Box(
-                        Modifier
-                            .padding(end=6.dp)
-                            .size(36.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
-                            .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),androidx.compose.foundation.shape.CircleShape)
-                            .clickable(role=androidx.compose.ui.semantics.Role.Button) {menuFocusSearch=false;menu=true}
-                            .semantics {contentDescription="Terminal menu"},
-                        contentAlignment=Alignment.Center,
-                    ) {
-                        ChromeSymbol(ChromeIcon.MORE,Modifier.size(18.dp),colors.onSurface)
+                    var quickMenu by remember {mutableStateOf(false)}
+                    val canMutate=ready && displayedSession.isNotBlank()
+                    val currentBlock=blocks.firstOrNull {it.id==chosen}
+                    Box {
+                        Box(
+                            Modifier
+                                .padding(end=6.dp)
+                                .size(36.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
+                                .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),androidx.compose.foundation.shape.CircleShape)
+                                .clickable(role=androidx.compose.ui.semantics.Role.Button) {quickMenu=true}
+                                .semantics {contentDescription="Terminal menu"},
+                            contentAlignment=Alignment.Center,
+                        ) {
+                            ChromeSymbol(ChromeIcon.MORE,Modifier.size(18.dp),colors.onSurface)
+                        }
+                        DropdownMenu(
+                            expanded=quickMenu,
+                            onDismissRequest={quickMenu=false},
+                            containerColor=colors.surface,
+                            tonalElevation=0.dp,
+                        ) {
+                            TerminalMenuItem("Split right",ChromeIcon.SPLIT_RIGHT,enabled=canMutate && chosen.isNotBlank()) {
+                                quickMenu=false;client.createPane(PaneSplit.RIGHT,chosen)
+                            }
+                            TerminalMenuItem("Split below",ChromeIcon.SPLIT_BELOW,enabled=canMutate && chosen.isNotBlank()) {
+                                quickMenu=false;client.createPane(PaneSplit.BELOW,chosen)
+                            }
+                            if(currentBlock!=null) {
+                                TerminalMenuItem("Close pane",ChromeIcon.CLOSE,enabled=canMutate) {
+                                    quickMenu=false;closeTarget=closePaneTarget(currentBlock)
+                                }
+                            }
+                            HorizontalDivider(thickness=0.5.dp,color=colors.outlineVariant.copy(alpha=0.35f))
+                            TerminalMenuItem("New tab",ChromeIcon.ADD,enabled=canMutate) {
+                                quickMenu=false;client.createTab()
+                            }
+                            if(window!=null) {
+                                TerminalMenuItem("Rename tab",ChromeIcon.EDIT,enabled=canMutate) {
+                                    quickMenu=false;paletteRename=TerminalRenameTarget(window.id,window.id,tab=true,label=window.label)
+                                }
+                                val marked=window.id in manualUnreadWindows
+                                TerminalMenuItem(if(marked) "Mark as read" else "Mark as unread",ChromeIcon.EYE,enabled=canMutate) {
+                                    quickMenu=false
+                                    manualUnreadWindows=if(marked) manualUnreadWindows-window.id else manualUnreadWindows+window.id
+                                }
+                                TerminalMenuItem("Close tab",ChromeIcon.DELETE,enabled=canMutate) {
+                                    quickMenu=false;closeTarget=closeTabTarget(window)
+                                }
+                            }
+                            HorizontalDivider(thickness=0.5.dp,color=colors.outlineVariant.copy(alpha=0.35f))
+                            TerminalMenuItem("Find in terminal",ChromeIcon.SEARCH,enabled=client.hasScreen) {
+                                quickMenu=false;terminalSearchOpen=true
+                            }
+                            TerminalMenuItem("Tab overview",ChromeIcon.SPLIT,enabled=windows.isNotEmpty()) {
+                                quickMenu=false;tabOverview=true
+                            }
+                            TerminalMenuItem("Command palette",ChromeIcon.CMD,enabled=true) {
+                                quickMenu=false;menuFocusSearch=true;menu=true
+                            }
+                            TerminalMenuItem("Settings",ChromeIcon.SETTINGS,enabled=true) {
+                                quickMenu=false;preferencesOpen=true
+                            }
+                        }
                     }
                 })
             Box(Modifier.weight(1f).fillMaxWidth()
@@ -762,6 +815,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             bottom=when {
                                 !state.connected -> 16.dp
                                 tabLayout.side -> 58.dp
+                                model.floatingTabBar && keyboardVisible -> 56.dp
                                 floating.isNotEmpty() && !composerOpen -> 148.dp
                                 else -> 104.dp
                             },
@@ -1228,7 +1282,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     )
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
-        if(!sideTabs) TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
+        val showBottomTabs=!sideTabs && !(model.floatingTabBar && keyboardVisible)
+        if(showBottomTabs) TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
             panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
             paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
             paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
