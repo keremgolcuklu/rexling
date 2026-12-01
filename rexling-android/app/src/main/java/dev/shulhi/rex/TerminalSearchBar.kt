@@ -36,6 +36,7 @@ import dev.chrisbanes.haze.HazeState
     search: TerminalSearchState?,
     onSearch: (query: String, caseSensitive: Boolean, step: Int) -> Unit,
     onClose: () -> Unit,
+    alternateScreen: Boolean = false,
     hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -103,7 +104,7 @@ import dev.chrisbanes.haze.HazeState
                 Box {
                     if (query.isEmpty()) {
                         Text(
-                            "Find in terminal…",
+                            if (alternateScreen) "Find (visible screen only)…" else "Find in terminal…",
                             style = SettingsType.row,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,

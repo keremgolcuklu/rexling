@@ -747,28 +747,53 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 manualUnreadWindows=if(w.id in manualUnreadWindows) manualUnreadWindows-w.id else manualUnreadWindows+w.id
                             },
                             controlled,ready,keyboardVisible,keyTarget,toolbarHeight,
-                            paneTitle=paneTitle,
                             composerOpen=composerOpen,
-                            composerDraft=composerDraft,
-                            onComposerDraft={composerDraft=it},
                             onToggleComposer={composerOpen=!composerOpen},
-                            onSendComposed={text->
-                                if(!controlled) client.takeControl(showKeyboard=false)
-                                client.paste(text)
-                                client.type("\r")
-                                composerDraft=""
-                                composerOpen=false
-                                if(model.hideKeyboardAfterSending && keyboardVisible) toggleKeyboard()
-                            },
-                            onAttachImage=::chooseImage,
-                            onAttachFile=::chooseFile,
                             onCommandPalette={menuFocusSearch=true;menu=true},
                             onCloseTab={closeTarget=closeTabTarget(it)},onPaste=::pasteClipboard,onKeyboard=::toggleKeyboard,
                             actions={tabActions(false)})
                     }
                 }
-                model.images.state?.let {status->ImageUploadOverlay(status,model.images::retry,model.images::cancel,
-                    modifier=Modifier.align(Alignment.BottomEnd).padding(horizontal=16.dp).padding(bottom=if(state.connected) if(floating.isNotEmpty()) 152.dp else 112.dp else 16.dp),retryable=model.images.retryable,hazeState=terminalHaze)}
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            bottom=when {
+                                !state.connected -> 16.dp
+                                tabLayout.side -> 58.dp
+                                floating.isNotEmpty() && !composerOpen -> 148.dp
+                                else -> 104.dp
+                            },
+                        ),
+                    verticalArrangement=Arrangement.spacedBy(6.dp),
+                ) {
+                    model.images.state?.let {status->
+                        Box(Modifier.fillMaxWidth().padding(horizontal=16.dp),contentAlignment=Alignment.CenterEnd) {
+                            ImageUploadOverlay(status,model.images::retry,model.images::cancel,retryable=model.images.retryable,hazeState=terminalHaze)
+                        }
+                    }
+                    PromptComposer(
+                        visible=composerOpen && state.connected,
+                        paneTitle=paneTitle,
+                        text=composerDraft,
+                        onTextChange={composerDraft=it},
+                        canAttach=controlled && model.images.state==null,
+                        enabled=ready,
+                        onAttachImage=::chooseImage,
+                        onAttachFile=::chooseFile,
+                        onPaste={pasteClipboard()},
+                        onSend={text->
+                            if(!controlled) client.takeControl(showKeyboard=false)
+                            client.paste(text)
+                            client.type("\r")
+                            composerDraft=""
+                            composerOpen=false
+                            if(model.hideKeyboardAfterSending && keyboardVisible) toggleKeyboard()
+                        },
+                        onClose={composerOpen=false},
+                    )
+                }
                 UndoCloseBanner(
                     close=state.undoClose?.takeIf {ready && !paneObscured && it.serial!=dismissedUndo},
                     onUndo={client.undoClose(it)},
@@ -793,10 +818,12 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     modifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(horizontal=12.dp,vertical=10.dp),
                 )
                 if(terminalSearchOpen && client.hasScreen) {
+                    val searchScreen by client.terminal.collectAsState()
                     TerminalSearchBar(
                         search=state.search?.takeIf {it.block==chosen},
                         onSearch={q,cs,step->client.search(q,cs,step)},
                         onClose={terminalSearchOpen=false;client.clearSearch()},
+                        alternateScreen=searchScreen?.alternateScreen==true,
                         hazeState=terminalHaze,
                         modifier=Modifier.align(Alignment.TopEnd).padding(horizontal=12.dp,vertical=8.dp),
                     )
@@ -1189,8 +1216,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
     manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
-    paneTitle: String,composerOpen: Boolean,composerDraft: String,onComposerDraft: (String)->Unit,onToggleComposer: ()->Unit,
-    onSendComposed: (String)->Unit,onAttachImage: ()->Unit,onAttachFile: ()->Unit,onCommandPalette: ()->Unit,
+    composerOpen: Boolean,onToggleComposer: ()->Unit,onCommandPalette: ()->Unit,
     onCloseTab: (WindowItem)->Unit,onPaste: ()->Boolean,onKeyboard: ()->Unit,actions: @Composable ()->Unit,
 ) {
     val navigation=WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -1202,19 +1228,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     )
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
-        PromptComposer(
-            visible=composerOpen && state.connected,
-            paneTitle=paneTitle,
-            text=composerDraft,
-            onTextChange=onComposerDraft,
-            canAttach=controlled && model.images.state==null,
-            enabled=ready,
-            onAttachImage=onAttachImage,
-            onAttachFile=onAttachFile,
-            onPaste={onPaste()},
-            onSend=onSendComposed,
-            onClose=onToggleComposer,
-        )
         if(!sideTabs) TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
             panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
             paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
