@@ -634,13 +634,13 @@ internal object TabOverviewLayout {
                     val left = cell.x * cellW
                     val right = ((cell.x + cell.width) * cellW).coerceAtMost(size.width)
                     if (left >= size.width) break
-                    val (fg, bg) = resolveCellColors(cell, palette)
+                    val bg = resolveCellBg(cell, palette)
                     if (bg != palette.background) {
                         bgPaint.color = bg
                         native.drawRect(left, rowTop, right, rowTop + cellH, bgPaint)
                     }
                     if (cell.text.isNotEmpty() && cell.text != " ") {
-                        textPaint.color = fg
+                        textPaint.color = resolveCellFg(cell, palette)
                         native.drawText(cell.text, left, rowTop + baselineOffset, textPaint)
                     }
                 }
@@ -655,21 +655,26 @@ internal object TabOverviewLayout {
     }
 }
 
-private fun resolveCellColors(cell: TerminalCell, palette: TerminalPalette): Pair<Int, Int> {
-    val defaultFg = (cell.attributes and (1 shl 7)) != 0
-    val defaultBg = (cell.attributes and (1 shl 8)) != 0
-    val fgPalette = (cell.attributes and (1 shl 9)) != 0
-    val bgPalette = (cell.attributes and (1 shl 10)) != 0
-    val inverse = (cell.attributes and 8) != 0
-    val fg = when {
-        defaultFg -> palette.foreground
-        fgPalette -> palette.ansi.getOrElse((cell.attributes ushr 11) and 0xff) { cell.foreground }
-        else -> cell.foreground
-    }
-    val bg = when {
-        defaultBg -> palette.background
-        bgPalette -> palette.ansi.getOrElse((cell.attributes ushr 19) and 0xff) { cell.background }
-        else -> cell.background
-    }
-    return if (inverse) bg to fg else fg to bg
+private fun resolveCellFg(cell: TerminalCell, palette: TerminalPalette): Int {
+    val attrs = cell.attributes
+    val inverse = (attrs and 8) != 0
+    return if (inverse) rawCellBg(cell, palette, attrs) else rawCellFg(cell, palette, attrs)
+}
+
+private fun resolveCellBg(cell: TerminalCell, palette: TerminalPalette): Int {
+    val attrs = cell.attributes
+    val inverse = (attrs and 8) != 0
+    return if (inverse) rawCellFg(cell, palette, attrs) else rawCellBg(cell, palette, attrs)
+}
+
+private fun rawCellFg(cell: TerminalCell, palette: TerminalPalette, attrs: Int): Int = when {
+    (attrs and (1 shl 7)) != 0 -> palette.foreground
+    (attrs and (1 shl 9)) != 0 -> palette.ansi.getOrElse((attrs ushr 11) and 0xff) { cell.foreground }
+    else -> cell.foreground
+}
+
+private fun rawCellBg(cell: TerminalCell, palette: TerminalPalette, attrs: Int): Int = when {
+    (attrs and (1 shl 8)) != 0 -> palette.background
+    (attrs and (1 shl 10)) != 0 -> palette.ansi.getOrElse((attrs ushr 19) and 0xff) { cell.background }
+    else -> cell.background
 }

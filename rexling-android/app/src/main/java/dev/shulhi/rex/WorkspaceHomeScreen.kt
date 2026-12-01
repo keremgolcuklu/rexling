@@ -598,6 +598,9 @@ private fun HomeTabRow(
         Box(Modifier.width(34.dp).height(30.dp), contentAlignment = Alignment.Center) {
             ProgramStack(programs, paneIndex, framed = true, fixedSlot = true)
         }
+        if (working && !title.startsWithBrailleSpinner()) {
+            BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 14.sp)
+        }
         Text(
             labelText,
             modifier = Modifier.weight(1f),
@@ -607,12 +610,12 @@ private fun HomeTabRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (working || unread) {
+        if (unread) {
             Box(
                 Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (unread) colors.primary else colors.tertiary),
+                    .background(colors.primary),
             )
         }
         ChromeSymbol(

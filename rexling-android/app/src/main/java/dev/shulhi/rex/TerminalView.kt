@@ -92,16 +92,29 @@ class TerminalView(context: Context) : View(context) {
             }
             4 -> {
                 val dot=stroke.coerceAtLeast(1.5f)
-                underlinePaint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dot,dot*1.8f),x)
-                canvas.drawLine(x,y,x+width,y,underlinePaint)
-                underlinePaint.pathEffect=null
+                val period=dot*2.8f
+                var cx=x-(x%period)
+                if(cx<x) cx+=period
+                val end=x+width
+                while(cx<end) {
+                    val segEnd=(cx+dot).coerceAtMost(end)
+                    canvas.drawLine(cx,y,segEnd,y,underlinePaint)
+                    cx+=period
+                }
             }
             5 -> {
                 val dash=(cellWidth*0.42f).coerceAtLeast(3f*density)
                 val gap=(cellWidth*0.28f).coerceAtLeast(2f*density)
-                underlinePaint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dash,gap),x)
-                canvas.drawLine(x,y,x+width,y,underlinePaint)
-                underlinePaint.pathEffect=null
+                val period=dash+gap
+                var cx=x-(x%period)
+                if(cx+dash<=x) cx+=period
+                val end=x+width
+                while(cx<end) {
+                    val segStart=cx.coerceAtLeast(x)
+                    val segEnd=(cx+dash).coerceAtMost(end)
+                    if(segEnd>segStart) canvas.drawLine(segStart,y,segEnd,y,underlinePaint)
+                    cx+=period
+                }
             }
             else -> canvas.drawLine(x,y,x+width,y,underlinePaint)
         }

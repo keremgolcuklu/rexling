@@ -35,7 +35,7 @@ internal object NetworkSettings {
     private val preferences get()=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     val builtIn get()=preferences.getBoolean("built_in",false)
     fun route(endpoint: String)=ServerNetworkRoute.decode(JSONObject(preferences.getString("routes","{}")!!).optString(endpoint))
-    val tailscaleEnabled get()=!preferences.getBoolean("tailscale_suspended",false) && (builtIn || preferences.getBoolean("tailscale_prepared",false) || JSONObject(preferences.getString("routes","{}")).let {routes->routes.keys().asSequence().any {routes.optString(it)=="builtin"}})
+    val tailscaleEnabled get()=!preferences.getBoolean("tailscale_suspended",false) && (builtIn || preferences.getBoolean("tailscale_prepared",false) || JSONObject(preferences.getString("routes","{}") ?: "{}").let {routes->routes.keys().asSequence().any {routes.optString(it)=="builtin"}})
     val controlUrl get()=preferences.getString("control_url","").orEmpty()
     /** The built-in Tailscale device name; blank means the default, rexling-android. */
     val hostname get()=preferences.getString("tailscale_hostname","").orEmpty()

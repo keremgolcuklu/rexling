@@ -28,9 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
 
-/** macOS-style frosted-glass top-right notification banner for OSC 9 / 99 / 777 alerts. */
+/** macOS-style floating top-right notification banner for OSC 9 / 99 / 777 alerts. */
 @Composable
 internal fun TerminalNotificationBanner(
     notification: TerminalDesktopNotification?,
@@ -38,7 +37,6 @@ internal fun TerminalNotificationBanner(
     canOpen: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
-    hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -145,13 +143,12 @@ internal fun TerminalNotificationBanner(
     }
 }
 
-/** macOS/iOS-style floating frosted-glass pill for undoing a closed tab or pane. */
+/** macOS/iOS-style floating pill for undoing a closed tab or pane. */
 @Composable
 internal fun UndoCloseBanner(
     close: UndoTerminalClose?,
     onUndo: (Long) -> Unit,
     onDismiss: (Long) -> Unit,
-    hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(

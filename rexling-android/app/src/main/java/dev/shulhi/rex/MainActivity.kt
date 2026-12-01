@@ -473,7 +473,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
-    val workspaceBackdrop=rememberBackdropCapture(menu || state.activePrompt!=null || tabOverview || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(menu || state.activePrompt!=null || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     val keyMatcher=remember(model.activeServerId,state.connectionEpoch) {RexKeySequenceMatcher()}
     var seenClientActionSerial by remember(model.activeServerId,state.connectionEpoch) {
         mutableStateOf(state.clientActions.maxOfOrNull {it.serial} ?: 0L)
@@ -741,7 +741,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 else PortForwards.notice="Wait for this pane to connect before forwarding its link."
                             }
                         }
-                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || terminalSearchOpen || activeTerminalNotification!=null || model.images.state!=null
+                        val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || terminalSearchOpen || model.images.state!=null
                         if(carouselBlocks.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             Text("Floating panes minimized",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -906,7 +906,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     close=state.undoClose?.takeIf {ready && !paneObscured && it.serial!=dismissedUndo},
                     onUndo={client.undoClose(it)},
                     onDismiss={dismissedUndo=it},
-                    hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
                         .padding(bottom=if(tabLayout.side || (model.floatingTabBar && composerOpen)) 66.dp else 108.dp),
                 )
@@ -922,7 +921,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         activeTerminalNotification=null
                     },
                     onDismiss={activeTerminalNotification=null},
-                    hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(horizontal=12.dp,vertical=10.dp),
                 )
                 if(terminalSearchOpen && client.hasScreen) {
@@ -1410,7 +1408,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
                 tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,
                 manualUnreadWindows=manualUnreadWindows,onToggleUnread=onToggleUnread,
-                floatingPill=false,paneProgress={window->
+                paneProgress={window->
                     state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
                         ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
                 },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->
