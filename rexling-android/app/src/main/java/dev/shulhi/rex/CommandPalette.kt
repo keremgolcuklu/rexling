@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,8 +22,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -266,96 +269,112 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
     onSubmit: () -> Unit,
     onEscape: () -> Unit,
     onMoveSelection: (Int) -> Unit = {},
-    placeholder: String = "Search commands, sessions, themes…",
+    placeholder: String = "Search commands, sessions…",
     trailing: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val searchStyle = SettingsType.row.copy(fontWeight = FontWeight.Normal)
-    BasicTextField(
-        value = query,
-        onValueChange = onQuery,
+    val dark = colors.surface.luminance() <= .5f
+    val pillBg = if (dark) colors.surfaceContainerHighest else colors.surfaceContainerHigh
+    val searchStyle = SettingsType.row.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal)
+    Row(
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Escape -> { onEscape(); true }
-                    Key.DirectionDown -> { onMoveSelection(1); true }
-                    Key.DirectionUp -> { onMoveSelection(-1); true }
-                    Key.Enter, Key.NumPadEnter -> { onSubmit(); true }
-                    else -> false
-                }
-            }
-            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        textStyle = searchStyle.copy(color = colors.onSurface),
-        singleLine = true,
-        cursorBrush = SolidColor(colors.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { onSubmit() }, onDone = { onSubmit() }),
-        decorationBox = { field ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(18.dp), colors.onSurfaceVariant)
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            placeholder,
-                            style = searchStyle,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            modifier = Modifier
+                .weight(1f)
+                .height(42.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(pillBg)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> { onEscape(); true }
+                        Key.DirectionDown -> { onMoveSelection(1); true }
+                        Key.DirectionUp -> { onMoveSelection(-1); true }
+                        Key.Enter, Key.NumPadEnter -> { onSubmit(); true }
+                        else -> false
                     }
-                    field()
                 }
-                if (query.isNotEmpty()) {
-                    ChromeButton(ChromeIcon.CLOSE, "Clear search") { onQuery("") }
+                .padding(horizontal = 14.dp),
+            textStyle = searchStyle.copy(color = colors.onSurface),
+            singleLine = true,
+            cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { onSubmit() }, onDone = { onSubmit() }),
+            decorationBox = { field ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(16.dp), colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                placeholder,
+                                style = searchStyle,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        field()
+                    }
+                    if (query.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onQuery("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(12.dp), colors.onSurfaceVariant)
+                        }
+                    }
                 }
-                trailing()
-            }
-        },
-    )
+            },
+        )
+        trailing()
+    }
 }
 
 @Composable internal fun CommandPaletteRow(
     item: CommandPaletteItem,
     query: String = "",
     selected: Boolean = false,
-    showCategory: Boolean = true,
+    showCategory: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val bg = if (selected) colors.primary.copy(alpha = .14f) else Color.Transparent
-    val iconTint = when {
-        item.destructive -> colors.error
-        selected -> colors.primary
-        else -> colors.onSurfaceVariant
-    }
+    val dark = colors.surface.luminance() <= .5f
+    val shape = RoundedCornerShape(14.dp)
+    val bg = if (selected) colors.primary.copy(alpha = if (dark) .26f else .14f) else Color.Transparent
     val titleColor = if (item.destructive) colors.error else colors.onSurface
     Row(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(bg)
-            .then(if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = .28f), shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ChromeSymbol(item.icon, Modifier.size(18.dp), iconTint)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 highlightedText(item.title, query, colors.primary),
-                style = SettingsType.row,
+                fontSize = 15.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (item.subtitle.isNotBlank()) {
+            if (query.isNotBlank() && item.subtitle.isNotBlank()) {
                 Text(
                     highlightedText(item.subtitle, query, colors.primary),
                     style = SettingsType.detail,
@@ -368,12 +387,9 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
         if (item.shortcut.isNotBlank()) {
             Text(
                 item.shortcut,
-                Modifier.clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceVariant.copy(alpha = .55f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                style = SettingsType.detail.copy(fontSize = 10.sp),
+                fontSize = 12.sp,
                 fontFamily = MonoUi,
-                color = colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1,
             )
         }
@@ -388,6 +404,11 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 maxLines = 1,
             )
         }
+        ChromeSymbol(
+            ChromeIcon.CHEVRON,
+            Modifier.size(12.dp).rotate(-90f),
+            colors.onSurfaceVariant.copy(alpha = 0.55f),
+        )
     }
 }
 

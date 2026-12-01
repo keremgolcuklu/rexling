@@ -90,11 +90,11 @@ internal data class TerminalDrawerAction(
     val dismiss: () -> Unit = { closing = true }
     val scrim = BottomSheetDefaults.ScrimColor
     val immersive = LocalImmersiveStatusBar.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(26.dp)
     val dark = MaterialTheme.colorScheme.surface.luminance() <= .5f
-    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) .14f else .10f)
+    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) .12f else .10f)
+    val cardColor = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface
     val slidePx = with(LocalDensity.current) { 8.dp.toPx() }
-    val frost = Modifier.drawerFrost(hazeState, shape)
     Dialog(
         onDismissRequest = dismiss,
         properties = DialogProperties(
@@ -126,8 +126,8 @@ internal data class TerminalDrawerAction(
                 )
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.TopCenter,
         ) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 Column(
@@ -143,10 +143,10 @@ internal data class TerminalDrawerAction(
                             scaleY = s
                             translationY = -slidePx * (1f - p)
                         }
-                        .shadow(18.dp, shape, clip = false)
+                        .shadow(if (dark) 16.dp else 6.dp, shape, clip = false)
                         .clip(shape)
-                        .then(frost)
-                        .border(1.dp, borderColor, shape)
+                        .background(cardColor)
+                        .border(0.75.dp, borderColor, shape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -189,7 +189,7 @@ internal data class TerminalDrawerAction(
     val visibleItems = remember(paletteItems, query, recentIds) {
         CommandPaletteSearch.filter(paletteItems, query, recentIds)
     }
-    var selectedIndex by remember(query, visibleItems.size) { mutableIntStateOf(if (searching) 0 else -1) }
+    var selectedIndex by remember(query, visibleItems.size) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(autoFocusSearch) {
@@ -224,105 +224,20 @@ internal data class TerminalDrawerAction(
                 }
             },
             trailing = {
-                ChromeButton(ChromeIcon.SETTINGS, "Preferences") { dispatch(onPreferences) }
-                if (query.isEmpty()) {
-                    ChromeButton(ChromeIcon.CLOSE, "Close terminal menu", onClick = dismiss)
+                val closeBg = if (colors.surface.luminance() <= .5f) colors.surfaceContainerHighest else colors.surfaceContainerHigh
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(closeBg)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = dismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), colors.onSurface)
                 }
             },
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
         )
-        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = .4f))
-        if (!searching) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        listOfNotNull(title.takeIf { it.isNotBlank() }, subtitle.takeIf { it.isNotBlank() }).joinToString(" · "),
-                        style = SettingsType.detail,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            status,
-                            Modifier.alignByBaseline(),
-                            style = SettingsType.detail,
-                            color = if (controlled) colors.primary else colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        dimensions?.let { (columns, rows) ->
-                            Text(
-                                "$columns × $rows",
-                                Modifier.alignByBaseline(),
-                                style = SettingsType.detail,
-                                fontFamily = MonoUi,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        if (transportLabel.isNotBlank() || rttMs != null) {
-                            val qualityColor = when {
-                                rttMs == null -> colors.onSurfaceVariant
-                                rttMs < 80 -> Color(0xFF4CAF50)
-                                rttMs <= 250 -> Color(0xFFFFC107)
-                                else -> colors.error
-                            }
-                            val qualityText = buildString {
-                                if (transportLabel.isNotBlank()) append(transportLabel)
-                                if (rttMs != null) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("${rttMs}ms")
-                                }
-                                if (reconnectCount > 0) {
-                                    append(" · ↻$reconnectCount")
-                                }
-                            }
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .then(if (onDiagnostics != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onDiagnostics() } else Modifier)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .background(qualityColor, androidx.compose.foundation.shape.CircleShape),
-                                )
-                                Text(
-                                    qualityText,
-                                    style = SettingsType.detail,
-                                    fontFamily = MonoUi,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-                if (ownership != null) {
-                    TextButton(onClick = { dispatch(ownership) }) {
-                        Text(
-                            if (controlled) "Release" else "Take control",
-                            style = SettingsType.detail,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = .28f))
-        }
         if (visibleItems.isEmpty()) {
             Text(
                 "No matching commands.",
@@ -333,31 +248,16 @@ internal data class TerminalDrawerAction(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp),
             ) {
                 itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
-                    val showHeader = !searching && (index == 0 || visibleItems[index - 1].category != item.category)
-                    if (showHeader) {
-                        Text(
-                            item.category.label.uppercase(),
-                            Modifier.padding(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = if (index == 0) 2.dp else 10.dp,
-                                bottom = 4.dp,
-                            ),
-                            style = SettingsType.detail.copy(letterSpacing = .6.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
                     CommandPaletteRow(
                         item = item,
                         query = query,
                         selected = index == selectedIndex,
-                        showCategory = searching,
+                        showCategory = false,
                     ) {
                         onExecuted(item.id)
                         dispatch(item.run)
