@@ -318,7 +318,8 @@ internal enum class CompactHeaderMode(val label: String) {
 @Composable internal fun SessionHeader(sessions: List<SessionItem>, selectedId: String,
     connected: Boolean, enabled: Boolean,
     programs: List<ProgramIdentity>, paneIndex: Int,
-    onSessions: ()->Unit, onSelect: (String)->Unit, onLast: ()->Unit, onTabOverview: (()->Unit)?=null,
+    onSessions: ()->Unit, onSelect: (String)->Unit, onLast: ()->Unit,
+    onPanes: (()->Unit)?=null, onTabOverview: (()->Unit)?=null,
     title: String="", working: Boolean=false, expanded: Boolean=false,
     serverIcons: Map<String,ServerIcon> = emptyMap(), collapseForIme: WindowInsets?=null, onHeaderHeightSaved: (Int)->Unit={},
     headerHaze: HazeState?=null,onHeaderOverlap: ((Int)->Unit)?=null,iconSlotWidth: androidx.compose.ui.unit.Dp=HeaderIconSlotWidth,
@@ -390,9 +391,9 @@ internal enum class CompactHeaderMode(val label: String) {
                 contentDescription="Session program icon";stateDescription=if(working) "Working" else "Idle"
                 if(enabled && looping) customActions=listOf(CustomAccessibilityAction("Next session") {selectNeighbour(1)},CustomAccessibilityAction("Previous session") {selectNeighbour(-1)})
             }.combinedClickable(role=Role.Button,
-                onClickLabel=if(onTabOverview!=null) "Tab overview" else "Open session drawer",
+                onClickLabel=if(onPanes!=null) "Open panes" else if(onTabOverview!=null) "Tab overview" else "Open session drawer",
                 onLongClick=onLast,
-                onClick={onTabOverview?.invoke() ?: onSessions()},
+                onClick={onPanes?.invoke() ?: onTabOverview?.invoke() ?: onSessions()},
             ).pointerInput(enabled,sessionIds,selectedId) {
                 if(enabled && looping) {
                     var distance=Offset.Zero

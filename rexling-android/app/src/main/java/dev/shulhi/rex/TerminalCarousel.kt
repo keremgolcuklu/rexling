@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.offset
@@ -221,6 +224,30 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
         }
         if(blocks.size>1) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom=bottomOverlayInset).fillMaxWidth().height(paneIndicatorStripHeight)
+                .pointerInput(blocks.size,stride) {
+                    val tracker=VelocityTracker()
+                    detectHorizontalDragGestures(
+                        onDragStart={
+                            if(!settling) {
+                                dragging=true;toast=false;drag=0f
+                                tracker.resetTracking()
+                            }
+                        },
+                        onHorizontalDrag={change,dragAmount->
+                            if(!settling) {
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis,change.position)
+                                drag+=dragAmount
+                            }
+                        },
+                        onDragEnd={
+                            if(!settling) finish(drag,tracker.calculateVelocity().x)
+                        },
+                        onDragCancel={
+                            if(!settling) finish(0f,0f)
+                        },
+                    )
+                }
                 .clickable(role=Role.Button,onClick=onPanes)
                 .semantics {contentDescription="Pane position indicator";stateDescription="Pane ${candidate+1} of ${blocks.size}"},contentAlignment=Alignment.Center) {
                 PanePositionIndicator(index,blocks.size,offset={-drag/stride})
