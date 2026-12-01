@@ -6,9 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -369,7 +371,7 @@ internal object TabOverviewLayout {
                                             unread = (tabAttention[tab.id] ?: 0) > 0,
                                             screen = activeBlock?.id?.let(frameForBlock),
                                             palette = palette,
-                                            aspectRatio = 0.82f,
+                                            aspectRatio = 0.68f,
                                             enabled = enabled,
                                             onSelect = { dispatch { onSelectTab(tab.id) } },
                                             onClose = { dispatch { onCloseTab(tab) } },
@@ -406,7 +408,7 @@ internal object TabOverviewLayout {
                                             unread = (tabAttention[tab.id] ?: 0) > 0,
                                             screen = activeBlock?.id?.let(frameForBlock),
                                             palette = palette,
-                                            aspectRatio = 0.88f,
+                                            aspectRatio = 0.72f,
                                             enabled = enabled,
                                             onSelect = { dispatch { onSelectTab(tab.id) } },
                                             onClose = { dispatch { onCloseTab(tab) } },
@@ -490,6 +492,7 @@ internal object TabOverviewLayout {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun TabOverviewCard(
     title: String,
     directory: String,
@@ -516,79 +519,86 @@ internal object TabOverviewLayout {
         colors.outlineVariant.copy(alpha = if (dark) .35f else .6f)
     }
     val borderWidth = if (selected) 2.dp else 0.75.dp
+    var cardMenu by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Button, onClick = onSelect),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
+    Box(Modifier.fillMaxWidth()) {
+        Column(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(aspectRatio)
-                .clip(cardShape)
-                .background(Color(palette.background))
-                .border(borderWidth, borderColor, cardShape),
+                .combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onLongClickLabel = "Tab options",
+                    onLongClick = { cardMenu = true },
+                    onClick = onSelect,
+                ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.fillMaxSize().padding(8.dp)) {
-                if (screen != null && screen.lines.isNotEmpty()) {
-                    TerminalThumbnailCanvas(screen, palette, Modifier.fillMaxSize())
-                } else {
-                    Column(
-                        Modifier.fillMaxSize().padding(8.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        ProgramIcon(program, Modifier.size(30.dp))
-                        if (directory.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                directory,
-                                style = SettingsType.detail.copy(fontSize = 11.sp),
-                                color = Color(palette.foreground).copy(alpha = .55f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspectRatio)
+                    .clip(cardShape)
+                    .background(Color(palette.background))
+                    .border(borderWidth, borderColor, cardShape),
+            ) {
+                Box(Modifier.fillMaxSize().padding(8.dp)) {
+                    if (screen != null && screen.lines.isNotEmpty()) {
+                        TerminalThumbnailCanvas(screen, palette, Modifier.fillMaxSize())
+                    } else {
+                        Column(
+                            Modifier.fillMaxSize().padding(8.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            ProgramIcon(program, Modifier.size(30.dp))
+                            if (directory.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    directory,
+                                    style = SettingsType.detail.copy(fontSize = 11.sp),
+                                    color = Color(palette.foreground).copy(alpha = .55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
+                if (working) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.5.dp).background(colors.primary))
+                }
             }
-            if (working) {
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.5.dp).background(colors.primary))
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(Color(palette.background).copy(alpha = 0.82f))
-                    .border(0.5.dp, Color(palette.foreground).copy(alpha = 0.2f), CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onClose)
-                    .semantics { contentDescription = "Close tab $title" },
-                contentAlignment = Alignment.Center,
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(11.dp), Color(palette.foreground).copy(alpha = 0.78f))
+                ProgramStack(tabPrograms, paneIndex, framed = false, fixedSlot = false)
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (unread) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary))
+                }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        DropdownMenu(
+            expanded = cardMenu,
+            onDismissRequest = { cardMenu = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = colors.surface,
+            tonalElevation = 0.dp,
         ) {
-            ProgramStack(tabPrograms, paneIndex, framed = false, fixedSlot = false)
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (unread) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary))
+            TerminalMenuItem("Close tab", ChromeIcon.CLOSE, enabled = enabled) {
+                cardMenu = false
+                onClose()
             }
         }
     }
