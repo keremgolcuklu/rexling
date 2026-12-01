@@ -838,13 +838,13 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     visible=(state.connected || state.phase=="preview" || client.hasScreen) &&
-                        !tabLayout.side && model.floatingTabBar && !keyboardVisible && !composerOpen && carouselBlocks.isNotEmpty(),
+                        !tabLayout.side && model.floatingTabBar && !composerOpen && carouselBlocks.isNotEmpty(),
                     enter=androidx.compose.animation.fadeIn(),
                     exit=androidx.compose.animation.fadeOut(),
                     modifier=Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(bottom=if(model.toolbarWithKeyboardOnly) 8.dp else 56.dp),
+                        .padding(bottom=if(model.toolbarWithKeyboardOnly && !keyboardVisible) 8.dp else 56.dp),
                 ) {
                     FloatingPanePill(
                         panes=carouselBlocks,
@@ -869,7 +869,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             bottom=when {
                                 !state.connected -> 16.dp
                                 tabLayout.side -> 58.dp
-                                model.floatingTabBar && (keyboardVisible || composerOpen) -> 58.dp
+                                model.floatingTabBar && composerOpen -> 58.dp
                                 floating.isNotEmpty() && !composerOpen -> 148.dp
                                 else -> 104.dp
                             },
@@ -908,7 +908,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     onDismiss={dismissedUndo=it},
                     hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
-                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && (keyboardVisible || composerOpen))) 66.dp else 108.dp),
+                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && composerOpen)) 66.dp else 108.dp),
                 )
                 val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
                 val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&
@@ -1289,7 +1289,14 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     if(servers) ServersSheet(model,hazeState=workspaceHaze){servers=false}
     if(addServer) ServerEditor(null,onClose={addServer=false},onSave={label,url,icon->model.saveServer(null,label,url,icon)})
     if(tabOverview) TabOverviewSheet(
+        activeServer=model.activeServer,
+        servers=model.servers,
+        sessionTargets=model.sessionTargets,
+        currentSessionKey=currentSessionKey,
         sessionLabel=sessionLabel.orEmpty(),
+        activeTitle=paneTitle,
+        activePrograms=blocks.map {state.programs[it.id] ?: ProgramIdentity.Loading},
+        activePaneIndex=blocks.indexOfFirst {it.id==chosen}.coerceAtLeast(0),
         windows=windows,
         selectedWindow=window?.id.orEmpty(),
         programs=state.programs,
@@ -1297,16 +1304,20 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         directories=state.directories,
         workingBlocks=state.workingBlocks,
         tabAttention=activityBadges.tabs,
+        tabPrograms=client::tabPrograms,
         selectedPane=client::tabPaneIndex,
         frameForBlock={blockId->if(blockId==liveBlock) client.terminal.value else client.paneFrames[blockId]},
         enabled=ready,
         canCreateTab=ready && state.selectedSession.isNotBlank(),
         onSelectTab={client.selectWindow(it)},
+        onSelectSession={model.selectSessionTarget(it)},
+        onSelectServer={model.connectServer(it)},
         onNewTab={client.createTab()},
+        onNewSession={newSession=true},
         onCloseTab={closeTarget=closeTabTarget(it)},
         onOpenList={picker="tabs"},
+        onOpenServers={servers=true},
         onDismiss={tabOverview=false},
-        hazeState=workspaceHaze,
     )
     // One drawer for sessions, tabs and panes; each entry point opens it on its own page.
     if(picker=="sessions" || picker=="tabs" || picker=="panes") TabPaneSwitcher(windows,window?.id.orEmpty(),chosen,
