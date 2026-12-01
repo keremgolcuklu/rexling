@@ -50,7 +50,7 @@ internal fun programStackPaintedWidth(count: Int,framed: Boolean=false): Dp {
     val step=if(framed) 6.dp else 4.dp
     val slotWidth=(if(framed) 40.dp else 28.dp)+step*if(fixedSlot) 2 else others.size
     val paintedWidth=programStackPaintedWidth(items.size,framed)
-    val start=if(fixedSlot) (slotWidth-paintedWidth)/2 else 0.dp
+    val start=if(fixedSlot || framed) (slotWidth-paintedWidth)/2 else 0.dp
     Box(Modifier.size(slotWidth,if(framed) 35.dp else 25.dp)
         .clearAndSetSemantics {contentDescription=active.label+(if(items.size>1) ", ${items.size} panes" else "")}) {
         for((layer,index) in others.reversed().withIndex()) {

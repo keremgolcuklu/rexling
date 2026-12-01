@@ -430,8 +430,8 @@ internal enum class CompactHeaderMode(val label: String) {
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            val effectiveIconSlot=if(onBack!=null) 42.dp else iconSlotWidth
-            Box(Modifier.width(effectiveIconSlot).height(36.dp).clipToBounds().semantics(mergeDescendants=true) {
+            val iconSlotModifier=if(onBack!=null) Modifier.wrapContentWidth().height(38.dp) else Modifier.width(iconSlotWidth).height(38.dp)
+            Box(iconSlotModifier.clipToBounds().semantics(mergeDescendants=true) {
                 contentDescription="Session program icon";stateDescription=if(working) "Working" else "Idle"
                 if(enabled && looping) customActions=listOf(CustomAccessibilityAction("Next session") {selectNeighbour(1)},CustomAccessibilityAction("Previous session") {selectNeighbour(-1)})
             }.combinedClickable(role=Role.Button,
@@ -451,7 +451,7 @@ internal enum class CompactHeaderMode(val label: String) {
                     val y=if(iconDragging) iconDragY else iconSettle.value
                     val progress=(abs(y)/iconTravel).coerceIn(0f,1f)
                     translationY=y;scaleX=1f-.06f*progress;scaleY=scaleX;alpha=1f-.25f*progress
-                }) {ProgramStack(programs,paneIndex,framed=true,fixedSlot=true)}
+                }) {ProgramStack(programs,paneIndex,framed=true,fixedSlot=onBack==null)}
             }
             Spacer(Modifier.width(if(onBack!=null) 8.dp else 9.dp))
         }
