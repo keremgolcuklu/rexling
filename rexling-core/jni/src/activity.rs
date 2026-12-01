@@ -1,6 +1,7 @@
 //! Read-only status snapshots. This connection never opens PTY data or takes ownership.
 use anyhow::{Context,Result};
-use rex_core::{control::{Control,Trace},transport::Endpoint};
+use crate::helper::HelperPool;
+use rex_core::{control::Control,transport::Endpoint};
 use serde_json::{Value,json};
 use std::time::Duration;
 
@@ -74,13 +75,6 @@ pub fn attention_count(items: &Value,seen: &Value)->usize {
         matches!(item["state"].as_str(),Some("blocked"|"error"|"done")) && item["attentionKey"].as_str().is_some_and(|key|seen.get(key)!=Some(&item["attentionVersion"]))
     }).count()
 }
-async fn open(endpoint: Endpoint)->Result<(Control,Value)> {
-    let mut control=Control::connect(endpoint,None,Trace::default()).await?;
-    control.call("client.set_label",json!({"label":"rex-android-activity"})).await?;
-    // Passive server attachment permits read-only methods without joining sessions.
-    let sessions=control.call("session.attach_all",json!({"event_scope":"session"})).await?["sessions"].clone();
-    Ok((control,sessions))
-}
 async fn read(control: &mut Control,pane: &Value)->Result<Vec<Value>> {
     let session=&pane["session"];let window=&pane["window"];let block=&pane["block"];
     let sid=session["session_id"].as_str().context("missing session")?;
@@ -95,15 +89,31 @@ async fn read(control: &mut Control,pane: &Value)->Result<Vec<Value>> {
     let title=control.terminal(sid,bid,"title",json!({})).await.unwrap_or(Value::Null);
     Ok(records(&process,&status,&title,session,window,block))
 }
-pub async fn scan(endpoint: Endpoint)->Result<Value> {
+pub async fn scan(endpoint: Endpoint,helper: HelperPool)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
-        let (mut control,sessions)=open(endpoint).await?;
-        let mut items=Vec::new();let mut panes=Vec::new();let mut partial=false;
+        let mut lease=helper.acquire(&endpoint).await?;
+        let sessions=match lease.control().call("session.list",json!({})).await {
+            Ok(v)=>v["sessions"].clone(),
+            Err(err) if lease.is_reused() && err.downcast_ref::<rex_core::control::RpcError>().is_none()=>{
+                drop(lease);
+                lease=helper.acquire(&endpoint).await?;
+                lease.control().call("session.list",json!({})).await?["sessions"].clone()
+            }
+            Err(err)=>return Err(err),
+        };
+        let mut items=Vec::new();let mut panes=Vec::new();let mut partial=false;let mut broken=false;
         let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
         'sessions: for (index,session) in sessions.as_array().into_iter().flatten().enumerate() {
             if index>=64 || panes.len()>=256 || tokio::time::Instant::now()>deadline {partial=true;break;}
             let Some(sid)=session["session_id"].as_str() else {continue;};
-            let view=match control.call("session.view",json!({"session_id":sid})).await {Ok(v)=>v,Err(_)=>{partial=true;continue;}};
+            let view=match lease.control().call("session.view",json!({"session_id":sid})).await {
+                Ok(v)=>v,
+                Err(e)=>{
+                    partial=true;
+                    if e.downcast_ref::<rex_core::control::RpcError>().is_none() {broken=true;break 'sessions;}
+                    continue;
+                }
+            };
             for window in view["windows"].as_array().into_iter().flatten() {
                 for block in window["layers"].as_array().into_iter().flatten().flat_map(|l|l["blocks"].as_array().into_iter().flatten()) {
                     if block["creator_name"]!="com.superlogical.terminal" {continue;}
@@ -111,27 +121,49 @@ pub async fn scan(endpoint: Endpoint)->Result<Value> {
                     let pane=json!({"session":{"session_id":sid,"label":plain(&session["label"],256)},
                         "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
                         "block":{"block_id":block["block_id"],"label":plain(&block["label"],256)}});
-                    match read(&mut control,&pane).await {Ok(records)=>items.extend(records.into_iter().take(1024-items.len())),Err(_)=>partial=true}
+                    match read(lease.control(),&pane).await {
+                        Ok(records)=>items.extend(records.into_iter().take(1024-items.len())),
+                        Err(e)=>{
+                            partial=true;
+                            if e.downcast_ref::<rex_core::control::RpcError>().is_none() {broken=true;break 'sessions;}
+                        }
+                    }
                     panes.push(pane);
                 }
             }
         }
-        let _=control.close().await;
+        if !broken {lease.checkin();}
         Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"panes":panes,"partial":partial}))
     }).await.context("Activity refresh timed out")?
 }
-pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>)->Result<Value> {
+pub async fn refresh(endpoint: Endpoint,helper: HelperPool,panes: Vec<Value>)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
-        let (mut control,_)=open(endpoint).await?;let mut items=Vec::new();let mut replaced=Vec::new();let mut partial=false;
-        for pane in panes.into_iter().take(256) {
-            match read(&mut control,&pane).await {
-                Ok(records)=>{replaced.push(pane_key(pane["session"]["session_id"].as_str().unwrap_or(""),pane["block"]["block_id"].as_str().unwrap_or("")));items.extend(records.into_iter().take(1024-items.len()));},
-                Err(_)=>partial=true,
+        for attempt in 0..2 {
+            let mut lease=helper.acquire(&endpoint).await?;
+            let reused=lease.is_reused();
+            let mut items=Vec::new();let mut replaced=Vec::new();let mut partial=false;let mut broken=false;
+            for (index,pane) in panes.iter().take(256).enumerate() {
+                match read(lease.control(),pane).await {
+                    Ok(records)=>{replaced.push(pane_key(pane["session"]["session_id"].as_str().unwrap_or(""),pane["block"]["block_id"].as_str().unwrap_or("")));items.extend(records.into_iter().take(1024-items.len()));},
+                    Err(e)=>{
+                        if reused && attempt==0 && index==0 && e.downcast_ref::<rex_core::control::RpcError>().is_none() {
+                            broken=true;
+                            break;
+                        }
+                        partial=true;
+                        if e.downcast_ref::<rex_core::control::RpcError>().is_none() {broken=true;break;}
+                    }
+                }
+                if items.len()>=1024 {partial=true;break;}
             }
-            if items.len()>=1024 {partial=true;break;}
+            if broken && reused && attempt==0 && replaced.is_empty() {
+                drop(lease);
+                continue;
+            }
+            if !broken {lease.checkin();}
+            return Ok::<_,anyhow::Error>(json!({"full":false,"items":items,"replace":replaced,"partial":partial}));
         }
-        let _=control.close().await;
-        Ok::<_,anyhow::Error>(json!({"full":false,"items":items,"replace":replaced,"partial":partial}))
+        unreachable!()
     }).await.context("Activity refresh timed out")?
 }
 #[cfg(test)] mod tests {

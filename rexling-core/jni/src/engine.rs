@@ -441,6 +441,7 @@ struct Actor {
     endpoint: Option<Endpoint>,
     server: String,
     control: Option<Control>,
+    helper: crate::helper::HelperPool,
     commands: Commands,
     input_acks: VecDeque<InputAck>,
     input_limit: usize,
@@ -551,7 +552,8 @@ impl Actor {
             visible: true,
             endpoint: None,
             server: String::new(),
-            control: None,commands:Commands::default(),input_acks:VecDeque::new(),input_limit:8,batch_text:true,connect_task:None,network_online:true,connection_epoch:0,other_owner:false,
+            control: None,
+            helper: crate::helper::HelperPool::default(),commands:Commands::default(),input_acks:VecDeque::new(),input_limit:8,batch_text:true,connect_task:None,network_online:true,connection_epoch:0,other_owner:false,
             data: None,
             retained_floating: None,
             mirror: Default::default(),
@@ -965,11 +967,11 @@ impl Actor {
                         self.activity_inflight_full=self.activity_full;
                         self.activity_inflight=std::mem::take(&mut self.activity_pending);
                         self.activity_task=if self.activity_full {
-                            self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap())))
+                            self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap(),self.helper.clone())))
                         } else {
                             let panes=self.activity_panes.as_array().into_iter().flatten().filter(|p|
                                 self.activity_inflight.contains(&crate::activity::pane_key(p["session"]["session_id"].as_str().unwrap_or(""),p["block"]["block_id"].as_str().unwrap_or("")))).cloned().collect();
-                            Some(Box::pin(crate::activity::refresh(self.endpoint.clone().unwrap(),panes)))
+                            Some(Box::pin(crate::activity::refresh(self.endpoint.clone().unwrap(),self.helper.clone(),panes)))
                         };
                         if self.activity_open || self.monitoring {self.publish();}
                     }
@@ -978,7 +980,7 @@ impl Actor {
                     {
                         let ids=self.windows.as_array().into_iter().flatten().flat_map(|w|
                             w["blocks"].as_array().into_iter().flatten().filter_map(|b|b["id"].as_str().map(str::to_owned))).collect();
-                        self.program_task=Some(program_task(self.endpoint.clone().unwrap(),self.selected_session.clone(),ids));
+                        self.program_task=Some(program_task(self.endpoint.clone().unwrap(),self.helper.clone(),self.selected_session.clone(),ids));
                         self.program_refresh=tokio::time::Instant::now()+Duration::from_secs(4);
                     }
                     if self.visible && (self.dirty || animation_at.is_some_and(|at|at<=now)) {
@@ -1027,6 +1029,7 @@ impl Actor {
         self.pane_catalog = Value::Null;
         self.activity_task=None;
         self.program_task = None;
+        self.helper.clear();
         self.preview_updates.clear();
         self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
         self.programs = json!({});
@@ -1062,6 +1065,7 @@ impl Actor {
         self.pane_catalog_task = None;
         self.activity_task=None;
         self.program_task = None;
+        self.helper.clear();
         if let Some(c) = self.control.take() {
             self.control_token = c.token().map(str::to_owned);
             drop(c);
@@ -1866,6 +1870,7 @@ impl Actor {
                 if !ids.is_empty() {
                     self.preview_task = Some(preview_task(
                         self.endpoint.clone().context("no server")?,
+                        self.helper.clone(),
                         self.selected_session.clone(),
                         ids,
                     ));
@@ -1882,6 +1887,7 @@ impl Actor {
                         .to_owned();
                     self.summary_task = Some(summary_task(
                         self.endpoint.clone().context("no server")?,
+                        self.helper.clone(),
                         sessions,
                         own,
                     ));
@@ -1893,7 +1899,7 @@ impl Actor {
                     self.pane_catalog=Value::Null;
                     self.publish();
                 } else if self.phase=="connected" && self.pane_catalog_task.is_none() {
-                    self.pane_catalog_task=Some(pane_catalog_task(self.endpoint.clone().context("no server")?));
+                    self.pane_catalog_task=Some(pane_catalog_task(self.endpoint.clone().context("no server")?,self.helper.clone()));
                     self.publish();
                 }
             }
@@ -1905,17 +1911,11 @@ impl Actor {
                 ensure!(label.chars().count()<=128,"Use a session name of at most 128 characters");
                 ensure!(!label.chars().any(char::is_control),"Session names cannot contain control characters");
                 self.creating=true;self.error.clear();self.publish();
-                // Attach a separate control client; renaming another session must
-                // not move the viewed session, own a pane, or resize its PTY.
-                let mut editor=Control::connect(self.endpoint.clone().context("no server")?,None,Trace::default()).await?;
-                editor.call("client.set_label",json!({"label":"rex-android-rename"})).await?;
-                let result=async {
-                    editor.attach(id).await?;
-                    editor.call("session.set_label",json!({"session_id":id,"label":label})).await?;
-                    Ok::<(),anyhow::Error>(())
-                }.await;
-                let _=editor.close().await;result?;
-                self.sessions=self.control.as_mut().context("not connected")?.call("session.list",json!({})).await?["sessions"].clone();
+                // Main control already holds session.attach_all, so renaming another
+                // session works directly without moving the viewed session or opening a new WS.
+                let control=self.control.as_mut().context("not connected")?;
+                control.call("session.set_label",json!({"session_id":id,"label":label})).await?;
+                self.sessions=control.call("session.list",json!({})).await?["sessions"].clone();
                 self.activity_full=true;self.creating=false;self.notice="Session renamed".into();self.publish();
             }
             "close_session" => {
@@ -1923,16 +1923,10 @@ impl Actor {
                 let id=value["id"].as_str().context("session ID required")?.to_owned();
                 ensure!(!id.is_empty(),"session ID required");
                 self.creating=true;self.error.clear();self.publish();
-                // Rex requires attachment to destroy. A short-lived client avoids
-                // moving the viewed session or borrowing another block's claim.
-                let mut closer=Control::connect(self.endpoint.clone().context("no server")?,None,Trace::default()).await?;
-                closer.call("client.set_label",json!({"label":"rex-android-close"})).await?;
-                let result=async {
-                    closer.attach(&id).await?;
-                    closer.call("session.destroy",json!({"session_id":id})).await?;
-                    Ok::<(),anyhow::Error>(())
-                }.await;
-                let _=closer.close().await;
+                // Main control holds session.attach_all, which satisfies session.destroy
+                // without opening a throwaway control connection or disturbing other panes.
+                let result=self.control.as_mut().context("not connected")?
+                    .call("session.destroy",json!({"session_id":id})).await;
                 if let Err(error)=result
                     && error.downcast_ref::<rex_core::control::RpcError>().is_none_or(|e| e.code!="session_not_found") {return Err(error);}
                 if self.selected_session == id {
@@ -2682,20 +2676,40 @@ impl Actor {
         Ok(())
     }
 }
-fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> PreviewTask {
+fn preview_task(
+    endpoint: Endpoint,
+    helper: crate::helper::HelperPool,
+    session: String,
+    ids: Vec<String>,
+) -> PreviewTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(5), async {
-            let mut control = Control::connect(endpoint.clone(), None, Trace::default()).await?;
-            control
-                .call("client.set_label", json!({"label":"rex-android-preview"}))
-                .await?;
-            control.attach(&session).await?;
+            let mut lease = helper.acquire(&endpoint).await?;
+            if let Err(err) = lease.control().attach(&session).await {
+                if lease.is_reused()
+                    && err.downcast_ref::<rex_core::control::RpcError>().is_none()
+                {
+                    drop(lease);
+                    lease = helper.acquire(&endpoint).await?;
+                    lease.control().attach(&session).await?;
+                } else {
+                    if err.downcast_ref::<rex_core::control::RpcError>().is_some() {
+                        lease.checkin();
+                    }
+                    return Err(err);
+                }
+            }
             let mut frames = Vec::new();
             for id in ids {
                 let result = async {
-                    let mut data =
-                        Data::open(&endpoint, &mut control, &session, &id, Trace::default())
-                            .await?;
+                    let mut data = Data::open(
+                        &endpoint,
+                        lease.control(),
+                        &session,
+                        &id,
+                        Trace::default(),
+                    )
+                    .await?;
                     let mut replica = Replica::new(data.nonce);
                     // One-shot previews need late Kitty pixels too. Only the
                     // selected live terminal presents before FINISH.
@@ -2711,7 +2725,18 @@ fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Previe
                     frames.push((id, frame));
                 }
             }
-            let _ = control.close().await;
+            let detached = lease
+                .control()
+                .call("session.detach", json!({"session_id": &session}))
+                .await;
+            if detached.is_ok()
+                || detached
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| e.downcast_ref::<rex_core::control::RpcError>().is_some())
+            {
+                lease.checkin();
+            }
             Ok::<_, anyhow::Error>(frames)
         })
         .await
@@ -2809,52 +2834,110 @@ fn program_directory(process: &Value) -> String {
         .take(1024)
         .collect()
 }
-fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> ProgramTask {
+fn program_task(
+    endpoint: Endpoint,
+    helper: crate::helper::HelperPool,
+    session: String,
+    ids: Vec<String>,
+) -> ProgramTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(8), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
-            control
-                .call("client.set_label", json!({"label":"rex-android-programs"}))
-                .await?;
-            control.attach(&session).await?;
-            let mut programs = serde_json::Map::new();
-            let mut directories = serde_json::Map::new();
-            let mut titles = serde_json::Map::new();
-            let mut working = Vec::new();
-            let mut owners = serde_json::Map::new();
-            for id in ids.into_iter().take(64) {
-                if let Ok(process) = control.terminal(&session, &id, "process", json!({})).await {
-                    let status = control
-                        .terminal(&session, &id, "program_status", json!({}))
-                        .await
-                        .unwrap_or(Value::Null);
-                    let terminal=control.terminal(&session,&id,"title",json!({})).await.unwrap_or(Value::Null);
-                    owners.insert(id.clone(),json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]}));
-                    if program_working(&process,&status) {working.push(id.clone());}
-                    titles.insert(id.clone(),json!(program_title(&process,&status,&terminal)));
-                    directories.insert(id.clone(), json!(program_directory(&process)));
-                    programs.insert(id, program_candidates(&process, &status, &terminal));
+            for attempt in 0..2 {
+                let mut lease = helper.acquire(&endpoint).await?;
+                let reused = lease.is_reused();
+                let mut programs = serde_json::Map::new();
+                let mut directories = serde_json::Map::new();
+                let mut titles = serde_json::Map::new();
+                let mut working = Vec::new();
+                let mut owners = serde_json::Map::new();
+                let mut broken = false;
+                for (index, id) in ids.iter().take(64).enumerate() {
+                    match lease.control().terminal(&session, id, "process", json!({})).await {
+                        Ok(process) => {
+                            let status = lease
+                                .control()
+                                .terminal(&session, id, "program_status", json!({}))
+                                .await
+                                .unwrap_or(Value::Null);
+                            let terminal = lease
+                                .control()
+                                .terminal(&session, id, "title", json!({}))
+                                .await
+                                .unwrap_or(Value::Null);
+                            owners.insert(
+                                id.clone(),
+                                json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]}),
+                            );
+                            if program_working(&process, &status) {
+                                working.push(id.clone());
+                            }
+                            titles.insert(id.clone(), json!(program_title(&process, &status, &terminal)));
+                            directories.insert(id.clone(), json!(program_directory(&process)));
+                            programs.insert(id.clone(), program_candidates(&process, &status, &terminal));
+                        }
+                        Err(err) if err.downcast_ref::<rex_core::control::RpcError>().is_none() => {
+                            broken = true;
+                            if reused && attempt == 0 && index == 0 {
+                                break;
+                            }
+                            break;
+                        }
+                        Err(_) => {}
+                    }
                 }
+                if broken && reused && attempt == 0 && programs.is_empty() {
+                    drop(lease);
+                    continue;
+                }
+                if !broken {
+                    lease.checkin();
+                }
+                return Ok::<_, anyhow::Error>(json!({
+                    "programs": programs,
+                    "directories": directories,
+                    "titles": titles,
+                    "working": working,
+                    "owners": owners,
+                }));
             }
-            let _ = control.close().await;
-            Ok::<_, anyhow::Error>(json!({"programs":programs,"directories":directories,"titles":titles,"working":working,"owners":owners}))
+            unreachable!()
         })
         .await
         .context("program metadata timed out")?
     })
 }
-fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask {
+fn summary_task(
+    endpoint: Endpoint,
+    helper: crate::helper::HelperPool,
+    sessions: Value,
+    own: String,
+) -> SummaryTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(8), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
-            control
-                .call("client.set_label", json!({"label":"rex-android-summary"}))
-                .await?;
-            let clients = control
-                .call("client.list", json!({"kinds":["app"]}))
-                .await?["clients"]
-                .clone();
+            let mut lease = helper.acquire(&endpoint).await?;
+            let clients = match lease.control().call("client.list", json!({"kinds":["app"]})).await {
+                Ok(v) => v["clients"].clone(),
+                Err(err)
+                    if lease.is_reused()
+                        && err.downcast_ref::<rex_core::control::RpcError>().is_none() =>
+                {
+                    drop(lease);
+                    lease = helper.acquire(&endpoint).await?;
+                    lease
+                        .control()
+                        .call("client.list", json!({"kinds":["app"]}))
+                        .await?["clients"]
+                        .clone()
+                }
+                Err(err) => {
+                    if err.downcast_ref::<rex_core::control::RpcError>().is_some() {
+                        lease.checkin();
+                    }
+                    return Err(err);
+                }
+            };
             let mut details = serde_json::Map::new();
+            let mut broken = false;
             for session in sessions.as_array().into_iter().flatten().take(64) {
                 let Some(id) = session["session_id"].as_str() else {
                     continue;
@@ -2863,14 +2946,10 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                 let mut local = false;
                 let mut lost = false;
                 for client in clients.as_array().into_iter().flatten() {
-                    if client["info"]["label"].as_str().is_some_and(|s| {
-                        s.starts_with("rex-android-rename") || s.starts_with("rex-android-close")
-                            || s.starts_with("rex-android-preview")
-                            || s.starts_with("rex-android-summary")
-                            || s.starts_with("rex-android-programs")
-                            || s.starts_with("rex-android-activity")
-                            || s.starts_with("rex-android-pane-catalog")
-                    }) {
+                    if client["info"]["label"]
+                        .as_str()
+                        .is_some_and(crate::helper::is_helper_label)
+                    {
                         continue;
                     }
                     if !client["session_ids"]
@@ -2907,27 +2986,37 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                 } else {
                     "detached".to_owned()
                 };
-                if let Ok(attached) = control.attach(id).await {
-                    let windows = &attached["view"]["windows"];
-                    let tabs = windows.as_array().map_or(0, Vec::len);
-                    let panes = windows
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .flat_map(|w| w["layers"].as_array().into_iter().flatten())
-                        .flat_map(|l| l["blocks"].as_array().into_iter().flatten())
-                        .filter(|b| b["creator_name"] == "com.superlogical.terminal")
-                        .count();
-                    details.insert(
-                        id.to_owned(),
-                        json!({"attachment":attachment,"tabs":tabs,"panes":panes}),
-                    );
-                    let _ = control
-                        .call("session.detach", json!({"session_id":id}))
-                        .await;
+                match lease
+                    .control()
+                    .call("session.view", json!({"session_id": id}))
+                    .await
+                {
+                    Ok(view) => {
+                        let windows = &view["windows"];
+                        let tabs = windows.as_array().map_or(0, Vec::len);
+                        let panes = windows
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|w| w["layers"].as_array().into_iter().flatten())
+                            .flat_map(|l| l["blocks"].as_array().into_iter().flatten())
+                            .filter(|b| b["creator_name"] == "com.superlogical.terminal")
+                            .count();
+                        details.insert(
+                            id.to_owned(),
+                            json!({"attachment":attachment,"tabs":tabs,"panes":panes}),
+                        );
+                    }
+                    Err(err) if err.downcast_ref::<rex_core::control::RpcError>().is_none() => {
+                        broken = true;
+                        break;
+                    }
+                    Err(_) => {}
                 }
             }
-            let _ = control.close().await;
+            if !broken {
+                lease.checkin();
+            }
             Ok::<_, anyhow::Error>(Value::Object(details))
         })
         .await
@@ -2935,38 +3024,65 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
     })
 }
 
-fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
+fn pane_catalog_task(endpoint: Endpoint, helper: crate::helper::HelperPool) -> SummaryTask {
     Box::pin(async move {
         use tokio::time::{Instant, timeout, timeout_at};
 
-        let (mut control, sessions) = timeout(Duration::from_secs(5), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
-            control.call("client.set_label", json!({"label":"rex-android-pane-catalog"})).await?;
-            // A passive attachment can read topology without opening streams or taking control.
-            let sessions = control.call("session.attach_all", json!({"event_scope":"session"})).await?["sessions"].clone();
-            Ok::<_, anyhow::Error>((control, sessions))
-        }).await??;
+        let (mut lease, sessions) = timeout(Duration::from_secs(5), async {
+            let mut lease = helper.acquire(&endpoint).await?;
+            let sessions = match lease.control().call("session.list", json!({})).await {
+                Ok(v) => v["sessions"].clone(),
+                Err(err)
+                    if lease.is_reused()
+                        && err.downcast_ref::<rex_core::control::RpcError>().is_none() =>
+                {
+                    drop(lease);
+                    lease = helper.acquire(&endpoint).await?;
+                    lease.control().call("session.list", json!({})).await?["sessions"].clone()
+                }
+                Err(err) => return Err(err),
+            };
+            Ok::<_, anyhow::Error>((lease, sessions))
+        })
+        .await??;
 
         let mut items = Vec::new();
         let mut partial = false;
         let mut timed_out = false;
+        let mut broken = false;
         let topology_deadline = Instant::now() + Duration::from_secs(7);
         for session in sessions.as_array().into_iter().flatten() {
             let Some(id) = session["session_id"].as_str() else { continue };
-            match timeout_at(topology_deadline, control.call("session.view", json!({"session_id":id}))).await {
+            match timeout_at(
+                topology_deadline,
+                lease.control().call("session.view", json!({"session_id": id})),
+            )
+            .await
+            {
                 Ok(Ok(view)) => {
                     for window in view["windows"].as_array().into_iter().flatten() {
-                        for block in window["layers"].as_array().into_iter().flatten()
+                        for block in window["layers"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
                             .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
                         {
-                            if block["creator_name"] != "com.superlogical.terminal" { continue; }
+                            if block["creator_name"] != "com.superlogical.terminal" {
+                                continue;
+                            }
                             if let Some(block_id) = block["block_id"].as_str() {
                                 items.push(json!({"session":id,"block":block_id,"label":block["label"]}));
                             }
                         }
                     }
                 }
-                Ok(Err(_)) => partial = true,
+                Ok(Err(err)) => {
+                    partial = true;
+                    if err.downcast_ref::<rex_core::control::RpcError>().is_none() {
+                        broken = true;
+                        break;
+                    }
+                }
                 Err(_) => {
                     partial = true;
                     timed_out = true;
@@ -2974,16 +3090,24 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                 }
             }
         }
-        if !timed_out {
+        if !timed_out && !broken {
             let metadata_deadline = Instant::now() + Duration::from_secs(6);
             for item in &mut items {
                 let session = item["session"].as_str().unwrap_or_default();
                 let block = item["block"].as_str().unwrap_or_default();
                 let result = timeout_at(metadata_deadline, async {
-                    let process = control.terminal(session, block, "process", json!({})).await?;
-                    let title = control.terminal(session, block, "title", json!({})).await.unwrap_or(Value::Null);
+                    let process = lease
+                        .control()
+                        .terminal(session, block, "process", json!({}))
+                        .await?;
+                    let title = lease
+                        .control()
+                        .terminal(session, block, "title", json!({}))
+                        .await
+                        .unwrap_or(Value::Null);
                     Ok::<_, anyhow::Error>((process, title))
-                }).await;
+                })
+                .await;
                 match result {
                     Ok(Ok((process, title))) => {
                         item["programs"] = program_candidates(&process, &Value::Null, &Value::Null);
@@ -2991,15 +3115,24 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                         item["title"] = json!(program_title(&process, &Value::Null, &title));
                     }
                     Ok(Err(error)) if missing_terminal(&error) => (),
-                    Ok(Err(_)) => partial = true,
+                    Ok(Err(err)) => {
+                        partial = true;
+                        if err.downcast_ref::<rex_core::control::RpcError>().is_none() {
+                            broken = true;
+                            break;
+                        }
+                    }
                     Err(_) => {
                         partial = true;
+                        timed_out = true;
                         break;
                     }
                 }
             }
         }
-        let _ = timeout(Duration::from_secs(1), control.close()).await;
+        if !timed_out && !broken {
+            lease.checkin();
+        }
         Ok(json!({"items":items,"partial":partial}))
     })
 }

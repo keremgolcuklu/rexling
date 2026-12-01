@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 mod activity;
+mod helper;
 mod progress;
 mod engine;
 mod updates;
