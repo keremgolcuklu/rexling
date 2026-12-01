@@ -849,7 +849,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .then(if(keyboardVisible) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))
-                        .padding(bottom=if(model.toolbarWithKeyboardOnly && !keyboardVisible) 10.dp else 62.dp),
+                        .padding(bottom=if(model.toolbarWithKeyboardOnly && !keyboardVisible) 6.dp else 50.dp),
                 ) {
                     FloatingPanePill(
                         panes=carouselBlocks,
