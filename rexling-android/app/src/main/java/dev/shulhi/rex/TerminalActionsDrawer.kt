@@ -246,13 +246,36 @@ internal data class TerminalDrawerAction(
                 color = colors.onSurfaceVariant,
             )
         } else {
+            val displayItems = remember(visibleItems, searching) {
+                if (!searching) visibleItems
+                else {
+                    val commands = visibleItems.filter { it.category != CommandCategory.SETTINGS }
+                    val settings = visibleItems.filter { it.category == CommandCategory.SETTINGS }
+                    commands + settings
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp),
             ) {
-                itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(displayItems, key = { _, item -> item.id }) { index, item ->
+                    if (searching) {
+                        val section = if (item.category == CommandCategory.SETTINGS) "Settings" else "Commands"
+                        val prevSection = displayItems.getOrNull(index - 1)?.let {
+                            if (it.category == CommandCategory.SETTINGS) "Settings" else "Commands"
+                        }
+                        if (section != prevSection) {
+                            Text(
+                                section,
+                                Modifier.padding(start = 14.dp, top = if (index == 0) 4.dp else 12.dp, bottom = 4.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
                     CommandPaletteRow(
                         item = item,
                         query = query,

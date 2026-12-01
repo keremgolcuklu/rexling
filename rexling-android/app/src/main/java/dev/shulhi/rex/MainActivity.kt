@@ -118,7 +118,11 @@ class MainActivity : ComponentActivity() {
     val noticeHaze=remember {HazeState()}
     val captureNotice=rememberBackdropCapture(PortForwards.linkNotice!=null)
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalKeepScreenAwake provides model.keepScreenAwake) {
+        CompositionLocalProvider(
+            LocalKeepScreenAwake provides model.keepScreenAwake,
+            LocalTerminalColorOptions provides TerminalColorOptions(model.improveTextContrast,model.forceThemePalette),
+            LocalActivePaneHighlight provides model.activePaneHighlight,
+        ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
                 key(model.activeServerId) {RexWorkspace(model,client)}
             }
@@ -1034,10 +1038,24 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         val paletteItems=remember(
             controlled,canAttach,canMutateSession,canTakeControl,client.hasScreen,state.connected,
             state.rexActions,state.rexBindings,
-            palette.dark,unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
+            palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
+            model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
+            unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
         ) {
             buildList {
+                add(CommandPaletteItem("nav:go-session","Go to Session…","",CommandCategory.SESSIONS,ChromeIcon.SESSIONS,listOf("session","switch","project"),shortcut="⌘K",enabled=model.sessionTargets.isNotEmpty()) {picker="sessions"})
+                add(CommandPaletteItem("nav:go-anything","Go to Anything…","",CommandCategory.SESSIONS,ChromeIcon.SEARCH,listOf("home","all","panes","tabs","search","project"),shortcut="⌘P",enabled=true) {terminalView?.hideKeyboard();homeOpen=true})
+                add(CommandPaletteItem("nav:activity","View Activity…","",CommandCategory.ACTIONS,ChromeIcon.EYE,listOf("unread","working","done","tasks"),enabled=model.connectedCount>0) {model.showActivity(true)})
+                if(window!=null && canMutateSession) {
+                    add(CommandPaletteItem("nav:rename-tab","Rename Tab",window.label,CommandCategory.PANES,ChromeIcon.EDIT,listOf("title","window")) {
+                        paletteRename=TerminalRenameTarget(window.id,window.id,tab=true,label=window.label)
+                    })
+                }
+                add(CommandPaletteItem("nav:switch-host","Switch Host","",CommandCategory.SESSIONS,ChromeIcon.SERVER,listOf("server","remote","mac","host"),enabled=model.servers.isNotEmpty()) {servers=true})
+                add(CommandPaletteItem("nav:add-host","Add Remote Host…","",CommandCategory.SESSIONS,ChromeIcon.ADD,listOf("server","connect","new host")) {addServer=true})
+                add(CommandPaletteItem("nav:forward-port","Forward Port…","",CommandCategory.ACTIONS,ChromeIcon.SERVER,listOf("localhost","tunnel","port","preview"),enabled=state.connected) {forwards=true})
+
                 val rexItems=state.rexActions.filter {it.isPaletteVisible}
                     .sortedBy {if(it.kind=="lua") 0 else 1}
                 for(action in rexItems) {
@@ -1079,11 +1097,35 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         if(controlled) client.releaseControl() else client.takeControl()
                     })
                 }
-                add(CommandPaletteItem("action:toggle-theme",if(palette.dark) "Switch to Light theme" else "Switch to Dark theme","",CommandCategory.ACTIONS,if(palette.dark) ChromeIcon.SUN else ChromeIcon.MOON,listOf("appearance","color","mode")) {
-                    model.changeAppearance(if(palette.dark) Appearance.LIGHT else Appearance.DARK)
-                })
+                add(CommandPaletteItem("action:change-theme","Change Theme","",CommandCategory.ACTIONS,ChromeIcon.SUN,listOf("appearance","color","palette","theme")) {appearance=true})
+                add(CommandPaletteItem("action:light-scheme","Light Color Scheme","",CommandCategory.ACTIONS,ChromeIcon.SUN,listOf("theme","appearance","light","mode"),checked=model.appearance==Appearance.LIGHT) {model.changeAppearance(Appearance.LIGHT)})
+                add(CommandPaletteItem("action:dark-scheme","Dark Color Scheme","",CommandCategory.ACTIONS,ChromeIcon.MOON,listOf("theme","appearance","dark","mode"),checked=model.appearance==Appearance.DARK) {model.changeAppearance(Appearance.DARK)})
+                add(CommandPaletteItem("action:system-scheme","System Color Scheme","",CommandCategory.ACTIONS,ChromeIcon.SETTINGS,listOf("theme","appearance","auto","system"),checked=model.appearance==Appearance.SYSTEM) {model.changeAppearance(Appearance.SYSTEM)})
                 add(CommandPaletteItem("action:refresh","Refresh sessions","",CommandCategory.ACTIONS,ChromeIcon.REFRESH,listOf("reload","sync"),enabled=state.connected) {client.refresh()})
                 add(CommandPaletteItem("action:custom-manage","Manage custom commands…","Add or edit saved quick commands",CommandCategory.ACTIONS,ChromeIcon.EDIT,listOf("custom","snippets","macros")) {customCommandsOpen=true})
+
+                // Searchable live Settings toggles (Rex iOS style with ✓)
+                add(CommandPaletteItem("setting:improve-contrast","Improve Text Contrast","",CommandCategory.SETTINGS,ChromeIcon.EYE,listOf("theme","color","readability","contrast","terminal"),searchOnly=true,checked=model.improveTextContrast) {
+                    model.changeImproveTextContrast(!model.improveTextContrast)
+                })
+                add(CommandPaletteItem("setting:force-palette","Force Theme Palette for Text","",CommandCategory.SETTINGS,ChromeIcon.SUN,listOf("theme","color","ansi","palette","terminal"),searchOnly=true,checked=model.forceThemePalette) {
+                    model.changeForceThemePalette(!model.forceThemePalette)
+                })
+                add(CommandPaletteItem("setting:pane-highlight","Active Pane Highlight Color: ${model.activePaneHighlight.label}","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("theme","pane","border","accent","highlight","color"),searchOnly=true) {
+                    model.changeActivePaneHighlight(model.activePaneHighlight.next())
+                })
+                add(CommandPaletteItem("setting:floating-bar","Floating Pane Bar","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("tab","pill","bar","layout","ios"),searchOnly=true,checked=model.floatingTabBar) {
+                    model.changeFloatingTabBar(!model.floatingTabBar)
+                })
+                add(CommandPaletteItem("setting:enter-submits","Enter Submits","",CommandCategory.SETTINGS,ChromeIcon.ENTER,listOf("keyboard","send","return"),searchOnly=true,checked=model.enterSubmits) {
+                    model.changeEnterSubmits(!model.enterSubmits)
+                })
+                add(CommandPaletteItem("setting:hide-kb-send","Hide Keyboard After Sending","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","composer","ime"),searchOnly=true,checked=model.hideKeyboardAfterSending) {
+                    model.changeHideKeyboardAfterSending(!model.hideKeyboardAfterSending)
+                })
+                add(CommandPaletteItem("setting:bell-sound","Terminal Bell Sound","",CommandCategory.SETTINGS,ChromeIcon.BELL,listOf("bell","audio","sound","alert"),searchOnly=true,checked=model.terminalBellSound) {
+                    model.changeTerminalBellSound(!model.terminalBellSound)
+                })
 
                 add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
                 add(CommandPaletteItem("pane:new-tab","New tab","",CommandCategory.PANES,ChromeIcon.ADD,listOf("window","terminal"),enabled=canMutateSession) {client.createTab()})

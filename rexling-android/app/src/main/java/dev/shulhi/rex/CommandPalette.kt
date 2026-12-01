@@ -67,6 +67,7 @@ internal data class CommandPaletteItem(
     val enabled: Boolean = true,
     val searchOnly: Boolean = false,
     val destructive: Boolean = false,
+    val checked: Boolean? = null,
     val run: () -> Unit = {},
 )
 
@@ -404,11 +405,17 @@ private fun highlightedText(text: String, query: String, accent: Color): Annotat
                 maxLines = 1,
             )
         }
-        ChromeSymbol(
-            ChromeIcon.CHEVRON,
-            Modifier.size(12.dp).rotate(-90f),
-            colors.onSurfaceVariant.copy(alpha = 0.55f),
-        )
+        if (item.checked != null) {
+            if (item.checked) {
+                ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), colors.primary)
+            }
+        } else {
+            ChromeSymbol(
+                ChromeIcon.CHEVRON,
+                Modifier.size(12.dp).rotate(-90f),
+                colors.onSurfaceVariant.copy(alpha = 0.55f),
+            )
+        }
     }
 }
 

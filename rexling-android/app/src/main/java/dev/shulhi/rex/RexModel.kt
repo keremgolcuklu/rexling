@@ -286,6 +286,15 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var floatingTabBar by mutableStateOf(preferences.getBoolean("floating_tab_bar",true))
         private set
     internal fun changeFloatingTabBar(value: Boolean) {floatingTabBar=value;preferences.edit {putBoolean("floating_tab_bar",value)}}
+    internal var improveTextContrast by mutableStateOf(preferences.getBoolean("improve_text_contrast",true))
+        private set
+    internal fun changeImproveTextContrast(value: Boolean) {improveTextContrast=value;preferences.edit {putBoolean("improve_text_contrast",value)}}
+    internal var forceThemePalette by mutableStateOf(preferences.getBoolean("force_theme_palette",false))
+        private set
+    internal fun changeForceThemePalette(value: Boolean) {forceThemePalette=value;preferences.edit {putBoolean("force_theme_palette",value)}}
+    internal var activePaneHighlight by mutableStateOf(ActivePaneHighlight.fromKey(preferences.getString("active_pane_highlight",null)))
+        private set
+    internal fun changeActivePaneHighlight(value: ActivePaneHighlight) {activePaneHighlight=value;preferences.edit {putString("active_pane_highlight",value.key)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))

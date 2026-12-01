@@ -122,6 +122,7 @@ internal fun MultiPaneLayout(
     bellVisualEnabled: Boolean = true,
 ) {
     val palette=LocalTerminalPalette.current
+    val colorOptions=LocalTerminalColorOptions.current
     val scheme=MaterialTheme.colorScheme
     // Rects are fractions of the tab; normalize to the tiled panes' own bounds.
     val left=placements.minOf {it.x};val top=placements.minOf {it.y}
@@ -268,7 +269,11 @@ internal fun MultiPaneLayout(
                 }
                 // Keep the border and padding fixed while moving so the PTY grid stays the same.
                 .border(1.5.dp,when {
-                    showFocusOutline && (moveSource || active) -> scheme.primary
+                    showFocusOutline && (moveSource || active) -> when(LocalActivePaneHighlight.current) {
+                        ActivePaneHighlight.ACCENT -> scheme.primary
+                        ActivePaneHighlight.SUBTLE -> scheme.outline.copy(alpha=.6f)
+                        ActivePaneHighlight.OFF -> scheme.outline.copy(alpha=.25f)
+                    }
                     else -> scheme.outline.copy(alpha=.25f)
                 },shape)
                 .padding(1.5.dp)) {
@@ -309,6 +314,8 @@ internal fun MultiPaneLayout(
                         view.onInputConnectionReady={if(live) imeHandoff.served(pane.id,view)}
                         view.importantForAccessibility=if(retiring) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                         view.palette=palette
+                        view.improveTextContrast=colorOptions.improveContrast
+                        view.forceThemePalette=colorOptions.forceThemePalette
                         view.textSp=fontSize
                         view.setTerminalPaddingDp(12,8,if(floating) 8 else bottomPaddingDp)
                         view.interactive=live

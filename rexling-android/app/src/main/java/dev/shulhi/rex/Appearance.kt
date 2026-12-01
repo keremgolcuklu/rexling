@@ -27,17 +27,54 @@ data class TerminalPalette(val dark: Boolean, val background: Int, val foregroun
 internal val LocalTerminalPalette = staticCompositionLocalOf { TerminalPalette.Dark }
 
 /** Keep text readable where a theme color meets a color pinned by the terminal program. */
+internal enum class ActivePaneHighlight(val key: String, val label: String) {
+    ACCENT("accent", "Accent"),
+    SUBTLE("subtle", "Subtle"),
+    OFF("off", "Off");
+
+    fun next(): ActivePaneHighlight = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): ActivePaneHighlight =
+            entries.firstOrNull { it.key == raw } ?: ACCENT
+    }
+}
+
+internal data class TerminalColorOptions(
+    val improveContrast: Boolean = true,
+    val forceThemePalette: Boolean = false,
+)
+
+internal val LocalTerminalColorOptions = androidx.compose.runtime.compositionLocalOf { TerminalColorOptions() }
+internal val LocalActivePaneHighlight = androidx.compose.runtime.compositionLocalOf { ActivePaneHighlight.ACCENT }
+
 internal class TerminalTextColors {
     private val adjustedColors = HashMap<Long, Int>()
+    private var lastImproveContrast = true
+    private var lastForceThemePalette = false
 
-    fun foreground(palette: TerminalPalette, cell: TerminalCell): Int {
+    fun foreground(
+        palette: TerminalPalette,
+        cell: TerminalCell,
+        improveContrast: Boolean = true,
+        forceThemePalette: Boolean = false,
+    ): Int {
+        if (improveContrast != lastImproveContrast || forceThemePalette != lastForceThemePalette) {
+            adjustedColors.clear()
+            lastImproveContrast = improveContrast
+            lastForceThemePalette = forceThemePalette
+        }
         val inverse = cell.attributes and 8 != 0
-        val text = if (inverse) palette.background(cell) else palette.foreground(cell)
+        var text = if (inverse) palette.background(cell) else palette.foreground(cell)
         val foregroundFollowsTheme = cell.attributes and 128 != 0 ||
             cell.attributes and 512 != 0 && ((cell.attributes ushr 11) and 255) < palette.ansi.size
         val backgroundFollowsTheme = cell.attributes and 256 != 0 ||
             cell.attributes and 1024 != 0 && ((cell.attributes ushr 19) and 255) < palette.ansi.size
-        if (foregroundFollowsTheme == backgroundFollowsTheme) return text
+
+        if (forceThemePalette && !foregroundFollowsTheme && palette.ansi.isNotEmpty()) {
+            text = nearestPaletteColor(text, palette)
+        }
+        if (!improveContrast || foregroundFollowsTheme == backgroundFollowsTheme) return text
 
         val surface = if (inverse) palette.foreground(cell) else palette.background(cell)
         val key = (text.toLong() shl 32) or (surface.toLong() and 0xffffffffL)
@@ -46,6 +83,29 @@ internal class TerminalTextColors {
         if (adjustedColors.size >= 512) adjustedColors.clear()
         adjustedColors[key] = adjusted
         return adjusted
+    }
+
+    private fun nearestPaletteColor(color: Int, palette: TerminalPalette): Int {
+        val r = (color ushr 16) and 0xff
+        val g = (color ushr 8) and 0xff
+        val b = color and 0xff
+        var best = palette.foreground
+        var bestDist = colorDistSq(r, g, b, best)
+        for (candidate in palette.ansi) {
+            val d = colorDistSq(r, g, b, candidate)
+            if (d < bestDist) {
+                bestDist = d
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    private fun colorDistSq(r: Int, g: Int, b: Int, candidate: Int): Int {
+        val dr = r - ((candidate ushr 16) and 0xff)
+        val dg = g - ((candidate ushr 8) and 0xff)
+        val db = b - (candidate and 0xff)
+        return dr * dr + dg * dg + db * db
     }
 
     private fun readableColor(text: Int, surface: Int): Int {

@@ -223,6 +223,10 @@ class TerminalView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val backgroundPaint = Paint() // Cell fills must meet without antialiased seams.
     private val textColors = TerminalTextColors()
+    var improveTextContrast: Boolean = true
+        set(value) { if (field != value) { field = value; recorded = arrayOfNulls(0); invalidate() } }
+    var forceThemePalette: Boolean = false
+        set(value) { if (field != value) { field = value; recorded = arrayOfNulls(0); invalidate() } }
     private val fonts = TerminalFonts(context)
     private val terminalImages=TerminalImages()
     private data class RecordedRow(val cells: List<TerminalCell>,val recording: TerminalRowRecording,val links: List<TerminalLink>,
@@ -553,7 +557,7 @@ class TerminalView(context: Context) : View(context) {
             if(cell.x>=columns || cell.width==0 || cell.text.isEmpty() || cell.text.codePointAt(0)==0x10eeee || cell.attributes and 16!=0) continue
             val style=cell.attributes and 3
             paint.typeface=fonts.typefaceFor(style,cell.text)
-            paint.color=textColors.foreground(palette,cell)
+            paint.color=textColors.foreground(palette,cell,improveTextContrast,forceThemePalette)
             paint.alpha=if(cell.attributes and 4!=0) 150 else 255
             var text=cell.text;var width=cell.width
             val ascii=cell.width==1 && cell.text.length==1 && cell.text[0] in ' '..'~'

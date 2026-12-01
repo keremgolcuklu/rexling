@@ -54,6 +54,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
     val imeInsets=WindowInsets.ime
     val navigationInsets=WindowInsets.navigationBars
     val palette=LocalTerminalPalette.current
+    val colorOptions=LocalTerminalColorOptions.current
     val backdrop=MaterialTheme.colorScheme.background
     val scope=rememberCoroutineScope()
     val keepAwake=LocalKeepScreenAwake.current
@@ -180,6 +181,8 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     val bottomPadding=if(bottomControlsInset>0.dp || (showPaneIndicator && blocks.size>1)) 28 else if(!showPaneIndicator) 44 else 6
                                     view.setTerminalPaddingDp(12,8,bottomPadding+navigationClearance.value.roundToInt())
                                     view.palette=palette;view.textSp=fontSize
+                                    view.improveTextContrast=colorOptions.improveContrast
+                                    view.forceThemePalette=colorOptions.forceThemePalette
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame
                                     view.interactive=center
                                     view.keyboardSuggestions=programs[block.id]?.kind!=ProgramKind.NEOVIM
