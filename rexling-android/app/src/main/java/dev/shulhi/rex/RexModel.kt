@@ -352,6 +352,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private var renameLabel=""
     private var closingServerId=""
     private var closingSessionId=""
+    private data class PendingRemoteClose(
+        val serverId: String,
+        val sessionId: String,
+        val windowId: String? = null,
+        val paneBlockId: String? = null,
+    )
+    private var pendingRemoteClose: PendingRemoteClose? = null
     private val connections=mutableMapOf<String,RexConnection>()
     private val observers=mutableMapOf<String,Job>()
     private var desired by mutableStateOf(preferences.getStringSet("connected_servers",emptySet()).orEmpty().filter {id->servers.any {it.id==id}}.toSet())
@@ -395,6 +402,15 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                         updatePaneCatalog()
                     }
                     if(profile.id==pendingAlert?.serverId) tryOpenAlert()
+                    val remoteClose=pendingRemoteClose
+                    if(remoteClose!=null && profile.id==remoteClose.serverId) {
+                        if(!state.connected || state.sessions.none {it.id==remoteClose.sessionId}) {
+                            pendingRemoteClose=null
+                        } else if(!state.creating && !client.navigationRequest.pending && state.selectedSession==remoteClose.sessionId) {
+                            pendingRemoteClose=null
+                            executeCloseOnSelectedSession(client,remoteClose)
+                        }
+                    }
                     updateActivity()
                     if(renamingSessionKey.isNotBlank() && profile.id==renameServerId) {
                         if(!state.creating && state.sessions.any {it.id==renameSessionId && it.label==renameLabel}) renamingSessionKey=""
@@ -488,16 +504,50 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
     }
     internal fun closeSessionTab(serverId: String,sessionId: String,window: WindowItem) {
+        val client=connections[serverId] ?: return
         val key=sessionKey(serverId,sessionId)
-        connections[serverId]?.closeTab(sessionId,window.id,window.blocks.map {it.id})
         val cached=sessionTabCache[key]
         if(cached!=null) {
             val remaining=cached.filterNot {it.window.id==window.id}
             sessionTabCache = if(remaining.isEmpty()) sessionTabCache - key else sessionTabCache + (key to remaining)
         }
+        val req=PendingRemoteClose(serverId=serverId,sessionId=sessionId,windowId=window.id)
+        val current=client.state.value
+        if(current.connected && !current.creating && !client.navigationRequest.pending && current.selectedSession==sessionId) {
+            executeCloseOnSelectedSession(client,req)
+        } else {
+            pendingRemoteClose=req
+            client.selectSession(sessionId)
+        }
     }
     internal fun closeSessionPane(serverId: String,sessionId: String,blockId: String) {
-        connections[serverId]?.closePane(sessionId,blockId)
+        val client=connections[serverId] ?: return
+        val req=PendingRemoteClose(serverId=serverId,sessionId=sessionId,paneBlockId=blockId)
+        val current=client.state.value
+        if(current.connected && !current.creating && !client.navigationRequest.pending && current.selectedSession==sessionId) {
+            executeCloseOnSelectedSession(client,req)
+        } else {
+            pendingRemoteClose=req
+            client.selectSession(sessionId)
+        }
+    }
+    private fun executeCloseOnSelectedSession(client: RexConnection,req: PendingRemoteClose) {
+        val state=client.state.value
+        if(req.windowId!=null) {
+            val live=state.windows.firstOrNull {it.id==req.windowId}
+            if(live!=null) {
+                client.closeTab(req.sessionId,live.id,live.blocks.map {it.id})
+            }
+        } else if(req.paneBlockId!=null) {
+            val parent=state.windows.firstOrNull {w->w.blocks.any {it.id==req.paneBlockId}}
+            if(parent!=null && parent.blocks.size<=1) {
+                client.closeTab(req.sessionId,parent.id,parent.blocks.map {it.id})
+            } else if(parent!=null) {
+                client.closePane(req.sessionId,req.paneBlockId)
+            }
+        }
+        if(paneCatalogVisible) client.requestPaneCatalog(true)
+        client.refreshSessionDetails()
     }
     internal fun jumpLastSession() {
         if(sessionTargets.any {it.key==lastSessionKey}) selectSessionTarget(lastSessionKey)
