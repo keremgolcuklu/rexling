@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1309,21 +1310,24 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
         if(!sideTabs && model.floatingTabBar) {
-            if(!composerOpen && panes.isNotEmpty()) {
-                FloatingPanePill(
-                    panes=panes,
-                    selectedId=activePaneId,
-                    enabled=state.connected && !state.creating && !changingSession,
-                    programs=state.programs,
-                    titles=state.titles,
-                    workingBlocks=state.workingBlocks,
-                    progress=state.terminalProgress,
-                    unreadPanes=paneAttention,
-                    animateWorking=animateWorking,
-                    onSelect=onSelectPane,
-                    onSplit=onSplitPane,
-                    onClose=onClosePane,
-                )
+            if(panes.isNotEmpty()) {
+                // Keep exact height reserved while composer is open so toggling it never resizes the PTY.
+                Box(Modifier.graphicsLayer { alpha=if(composerOpen) 0f else 1f }) {
+                    FloatingPanePill(
+                        panes=panes,
+                        selectedId=activePaneId,
+                        enabled=!composerOpen && state.connected && !state.creating && !changingSession,
+                        programs=state.programs,
+                        titles=state.titles,
+                        workingBlocks=state.workingBlocks,
+                        progress=state.terminalProgress,
+                        unreadPanes=paneAttention,
+                        animateWorking=animateWorking,
+                        onSelect=onSelectPane,
+                        onSplit=onSplitPane,
+                        onClose=onClosePane,
+                    )
+                }
             }
         } else if(!sideTabs) {
             TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
