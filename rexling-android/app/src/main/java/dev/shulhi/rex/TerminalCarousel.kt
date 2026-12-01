@@ -245,10 +245,10 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                             }
                         },
                         onDragEnd={
-                            if(!settling) latestFinish(totalDrag,tracker.calculateVelocity().x)
+                            if(!settling && dragging) latestFinish(totalDrag,tracker.calculateVelocity().x)
                         },
                         onDragCancel={
-                            if(!settling) latestFinish(0f,0f)
+                            if(!settling && dragging) latestFinish(totalDrag,0f)
                         },
                     )
                 }

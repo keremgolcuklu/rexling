@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -1002,6 +1003,10 @@ private val workingPhase by lazy {
     val markerHeight=2.dp
     val markerBottom=2.dp
 
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestPanes by rememberUpdatedState(panes)
+    val latestSelectedId by rememberUpdatedState(selectedId)
+
     LaunchedEffect(selectedId,index) {
         if(index>=0 && panes.size>1) list.animateScrollToItem(index)
     }
@@ -1010,7 +1015,32 @@ private val workingPhase by lazy {
         Modifier
             .fillMaxWidth()
             .padding(horizontal=12.dp,vertical=4.dp)
-            .height(38.dp),
+            .height(38.dp)
+            .pointerInput(enabled) {
+                if(!enabled) return@pointerInput
+                val threshold=28.dp.toPx()
+                var total=0f
+                var switched=false
+                detectHorizontalDragGestures(
+                    onDragStart={total=0f;switched=false},
+                    onHorizontalDrag={change,dragAmount->
+                        val current=latestPanes
+                        if(current.size>1 && !list.canScrollForward && !list.canScrollBackward) {
+                            change.consume()
+                            total+=dragAmount
+                            if(!switched && abs(total)>=threshold) {
+                                val curIdx=current.indexOfFirst {it.id==latestSelectedId}.coerceAtLeast(0)
+                                val step=if(total<0f) 1 else -1
+                                val next=current[Math.floorMod(curIdx+step,current.size)]
+                                switched=true
+                                latestSelect(next.id)
+                            }
+                        }
+                    },
+                    onDragEnd={total=0f;switched=false},
+                    onDragCancel={total=0f;switched=false},
+                )
+            },
         contentAlignment=Alignment.Center,
     ) {
         Row(
