@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -18,8 +17,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.offset
@@ -49,7 +46,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
     onInput: (String)->Unit,onScroll: (Int)->Unit,onWheel: (Int,Int,Int,Int,Int)->Unit,onActivate: (Boolean)->Unit,onBottom: ()->Unit,onDimensions: (Int,Int)->Unit,onSelect: (String)->Unit,onPanes: ()->Unit,
     onView: (TerminalView)->Unit,modifier: Modifier=Modifier,bindLiveView: ((String,TerminalView)->Boolean)?=null,
     onMouseClick: (Int,Int,Int,Int)->Unit={_,_,_,_->},mouseTarget: ()->String={""},onImage: (android.net.Uri,()->Unit)->Boolean={_,release->release();false},onPaste: ()->Boolean={false},imageTarget: ()->String=mouseTarget,bottomControlsInset: androidx.compose.ui.unit.Dp=0.dp,paneLayout: List<PanePlacement> = emptyList(),titles: Map<String,String> = emptyMap(),directories: Map<String,String> = emptyMap(),hazeState: HazeState?=null,captureBackdrop: Boolean=false,imeEnterSubmits: Boolean=false,keyboardChrome: ()->Int={0},squareCorners: Boolean=false,extendsUnderNavigation: Boolean=false,
-    navigationClearance: Dp=0.dp,bottomOverlayInset: Dp=0.dp,headerHeightSaved: ()->Int={0},headerOverlap: ()->Int={0},floatingMotion: FloatingPaneMotion?=null,swipeBackdrop: PaneSwipeBackdrop?=null) {
+    navigationClearance: Dp=0.dp,bottomOverlayInset: Dp=0.dp,headerHeightSaved: ()->Int={0},headerOverlap: ()->Int={0},floatingMotion: FloatingPaneMotion?=null,swipeBackdrop: PaneSwipeBackdrop?=null,showPaneIndicator: Boolean=true) {
     val switchLayout=remember(paneLayout,blocks) {paneLayout.filter {p->blocks.any {it.id==p.id}}.sortedBy {it.layer}}
     val hasMinimap=blocks.all {b->switchLayout.any {it.id==b.id}}
     val localHaze=remember {HazeState()}
@@ -180,7 +177,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     view.keyboardPan=keyboardPan.takeIf {center && block.id==liveBlock}
                                     if(view.keyboardPan==null) keyboardPan.followCursor()
                                     view.onDimensions=if(center && block.id==liveBlock) onDimensions else {_,_->}
-                                    val bottomPadding=if(bottomControlsInset>0.dp || blocks.size>1) 28 else 6
+                                    val bottomPadding=if(bottomControlsInset>0.dp || (showPaneIndicator && blocks.size>1)) 28 else 6
                                     view.setTerminalPaddingDp(12,8,bottomPadding+navigationClearance.value.roundToInt())
                                     view.palette=palette;view.textSp=fontSize
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame
@@ -222,36 +219,8 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
             }
         }
         }
-        val latestFinish by rememberUpdatedState(::finish)
-        if(blocks.size>1) {
+        if(showPaneIndicator && blocks.size>1) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom=bottomOverlayInset).fillMaxWidth().height(paneIndicatorStripHeight)
-                .pointerInput(blocks.size,stride) {
-                    val tracker=VelocityTracker()
-                    var totalDrag=0f
-                    detectHorizontalDragGestures(
-                        onDragStart={
-                            if(!settling) {
-                                totalDrag=0f
-                                dragging=true;toast=false;drag=0f
-                                tracker.resetTracking()
-                            }
-                        },
-                        onHorizontalDrag={change,dragAmount->
-                            if(!settling) {
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis,change.position)
-                                totalDrag+=dragAmount
-                                drag=totalDrag
-                            }
-                        },
-                        onDragEnd={
-                            if(!settling && dragging) latestFinish(totalDrag,tracker.calculateVelocity().x)
-                        },
-                        onDragCancel={
-                            if(!settling && dragging) latestFinish(totalDrag,0f)
-                        },
-                    )
-                }
                 .clickable(role=Role.Button,onClick=onPanes)
                 .semantics {contentDescription="Pane position indicator";stateDescription="Pane ${candidate+1} of ${blocks.size}"},contentAlignment=Alignment.Center) {
                 PanePositionIndicator(index,blocks.size,offset={-drag/stride})

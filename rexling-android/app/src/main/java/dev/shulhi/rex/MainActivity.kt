@@ -769,7 +769,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 keyboardChrome={if(model.toolbarWithKeyboardOnly) toolbarHeight[0] else 0},
                                 headerHeightSaved=currentHeaderSavings,headerOverlap=currentHeaderOverlap,
                                 squareCorners=squarePaneCorners,extendsUnderNavigation=extendUnderNav,
-                                navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
+                                navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop,
+                                showPaneIndicator=!model.floatingTabBar || tabLayout.side)
                             TerminalBellOverlay(
                                 bellSerial=paneBellSerials[chosen] ?: 0L,
                                 enabled=model.terminalBellMode.visual,
@@ -846,7 +847,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             bottom=when {
                                 !state.connected -> 16.dp
                                 tabLayout.side -> 58.dp
-                                model.floatingTabBar && composerOpen -> 58.dp
+                                model.floatingTabBar && (keyboardVisible || composerOpen) -> 58.dp
                                 floating.isNotEmpty() && !composerOpen -> 148.dp
                                 else -> 104.dp
                             },
@@ -885,7 +886,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     onDismiss={dismissedUndo=it},
                     hazeState=terminalHaze,
                     modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
-                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && composerOpen)) 66.dp else 108.dp),
+                        .padding(bottom=if(tabLayout.side || (model.floatingTabBar && (keyboardVisible || composerOpen))) 66.dp else 108.dp),
                 )
                 val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
                 val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&
@@ -1371,7 +1372,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
         if(!sideTabs && model.floatingTabBar) {
-            if(panes.isNotEmpty()) {
+            if(!keyboardVisible && panes.isNotEmpty()) {
                 // Keep exact height reserved while composer is open so toggling it never resizes the PTY.
                 Box(Modifier.graphicsLayer { alpha=if(composerOpen) 0f else 1f }) {
                     FloatingPanePill(
@@ -1566,12 +1567,12 @@ private fun getClipboard(context: Context)=context.getSystemService(Context.CLIP
     onInput: (String)->Unit,onScroll: (Int)->Unit,onWheel: (Int,Int,Int,Int,Int)->Unit,onActivate: (Boolean)->Unit,onBottom: ()->Unit,onDimensions: (Int,Int)->Unit,
     onSelect: (String)->Unit,onPanes: ()->Unit,onView: (TerminalView)->Unit,modifier: Modifier=Modifier,
     floatingDock: Boolean=false,paneLayout: List<PanePlacement> = emptyList(),titles: Map<String,String> = emptyMap(),directories: Map<String,String> = emptyMap(),hazeState: HazeState?=null,captureBackdrop: Boolean=false,onImage: (android.net.Uri,()->Unit)->Boolean={_,release->release();false},onPaste: ()->Boolean={false},imeEnterSubmits: Boolean=false,keyboardChrome: ()->Int={0},squareCorners: Boolean=false,extendsUnderNavigation: Boolean=false,
-    navigationClearance: Dp=0.dp,bottomOverlayInset: Dp=0.dp,headerHeightSaved: ()->Int={0},headerOverlap: ()->Int={0},floatingMotion: FloatingPaneMotion?=null,swipeBackdrop: PaneSwipeBackdrop?=null) {
+    navigationClearance: Dp=0.dp,bottomOverlayInset: Dp=0.dp,headerHeightSaved: ()->Int={0},headerOverlap: ()->Int={0},floatingMotion: FloatingPaneMotion?=null,swipeBackdrop: PaneSwipeBackdrop?=null,showPaneIndicator: Boolean=true) {
     val layout by client.displayLayout.collectAsState()
     val screen=client.screenForLayout(layout)
     TerminalCarousel(blocks,chosen,liveBlock,screen,{client.paneFrames[it]},programs,controlled,fontSize,
         onInput,onScroll,onWheel,onActivate,onBottom,onDimensions,onSelect,onPanes,onView,modifier,client::bindTerminalView,onMouseClick=client::click,mouseTarget=client::keyTarget,onImage=onImage,onPaste=onPaste,imageTarget=client::imageInputTarget,bottomControlsInset=if(floatingDock) 56.dp else 0.dp,paneLayout=paneLayout,titles=titles,directories=directories,hazeState=hazeState,captureBackdrop=captureBackdrop,imeEnterSubmits=imeEnterSubmits,keyboardChrome=keyboardChrome,squareCorners=squareCorners,extendsUnderNavigation=extendsUnderNavigation,
-        navigationClearance=navigationClearance,bottomOverlayInset=bottomOverlayInset,headerHeightSaved=headerHeightSaved,headerOverlap=headerOverlap,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
+        navigationClearance=navigationClearance,bottomOverlayInset=bottomOverlayInset,headerHeightSaved=headerHeightSaved,headerOverlap=headerOverlap,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop,showPaneIndicator=showPaneIndicator)
 }
 
 @Composable private fun BackgroundAlertsDialog(model: RexModel,hazeState: HazeState?=null,onClose: ()->Unit) {
