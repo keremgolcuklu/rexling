@@ -703,12 +703,13 @@ private val workingPhase by lazy {
                         .zIndex(if(drag.id==w.id) 1f else 0f)
                         .graphicsLayer {translationX=drag.translation(w.id,list)*sign}) {
                     val tabHeight=if(floatingPill) 34.dp else 45.dp
+                    val tabWidth=if(floatingPill && showTitle) width+14.dp else width
                     val tabBg=when {
                         drag.id==w.id && drag.moved -> MaterialTheme.colorScheme.surfaceVariant
                         floatingPill && active -> colors.onSurface.copy(alpha=if(dark) 0.16f else 0.10f)
                         else -> Color.Transparent
                     }
-                    Column(Modifier.height(tabHeight).width(width)
+                    Column(Modifier.height(tabHeight).width(tabWidth)
                         .then(if(floatingPill) Modifier.clip(RoundedCornerShape(999.dp)) else Modifier.clipToBounds())
                         .drawWithContent {
                             drawContent()
@@ -737,8 +738,11 @@ private val workingPhase by lazy {
                             }
                         }
                         .clickable(enabled=enabled,role=Role.Tab,onClick={onSelect(w.id)}),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal=6.dp),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp,Alignment.CenterHorizontally)) {
+                        Row(Modifier.weight(1f).fillMaxWidth().padding(
+                            start=if(floatingPill) 8.dp else 6.dp,
+                            end=if(floatingPill && showTitle) 14.dp else if(floatingPill) 8.dp else 6.dp,
+                        ),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(floatingPill && showTitle) 4.dp else 2.dp,Alignment.CenterHorizontally)) {
                             Box(Modifier.semantics {testTag="Tab program icon ${w.id}"}) {
                                 ProgramStack(programs,pane,fixedSlot=true)
                                 if(unread>0 || w.id in manualUnreadWindows) {
@@ -1014,15 +1018,23 @@ internal val activityButtonDiameter=41.dp
             if(enabled) onClick {onToggle();true} else disabled()
         }.pointerInput(enabled) {
             if(!enabled) return@pointerInput
+            val slop=viewConfiguration.touchSlop
             awaitEachGesture {
-                val down=awaitFirstDown();down.consume();press()
+                val down=awaitFirstDown(requireUnconsumed=false)
+                if(down.isConsumed) return@awaitEachGesture
+                press()
                 var cancelled=true
                 try {
                     while(true) {
                         val change=awaitPointerEvent().changes.firstOrNull {it.id==down.id} ?: break
                         if(change.isConsumed) break
-                        change.consume()
+                        if((change.position-down.position).getDistance()>slop) {
+                            // Yield immediately to parent horizontalScroll so dragging across Shift scrolls smoothly.
+                            cancelled=true
+                            break
+                        }
                         if(!change.pressed) {
+                            change.consume()
                             cancelled=change.position.x !in 0f..size.width.toFloat() || change.position.y !in 0f..size.height.toFloat()
                             break
                         }

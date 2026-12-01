@@ -83,7 +83,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         anchor=it.boundsInWindow()
         screenAnchor=Rect(it.localToScreen(Offset.Zero),androidx.compose.ui.geometry.Size(it.size.width.toFloat(),it.size.height.toFloat()))
     }
-        .clip(RoundedCornerShape(11.dp)).background(if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+        .clip(RoundedCornerShape(999.dp)).background(if(selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
         .semantics {
             contentDescription="Control";this.selected=active;role=Role.Button
             if(enabled) {onClick {if(visible) closeFromTrigger() else toggle();true};onLongClick(label="Control shortcuts") {visible=true;true}} else disabled()
@@ -91,7 +91,9 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
             if(!enabled) return@pointerInput
             var lastTap: Long?=null
             awaitEachGesture {
-                val down=awaitFirstDown();down.consume();pressed=true
+                val down=awaitFirstDown(requireUnconsumed=false)
+                if(down.isConsumed) return@awaitEachGesture
+                pressed=true
                 // Trigger taps bypass outside dismissal, so the release can close and clear Ctrl.
                 val closingPopup=visible
                 val doubleTap=gesture==ControlShortcutGesture.DOUBLE_TAP && lastTap?.let {
@@ -104,10 +106,17 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                     while(true) {
                         val change=awaitPointerEvent().changes.firstOrNull {it.id==down.id} ?: break
                         if(change.isConsumed) break
-                        change.consume()
-                        if(abs(change.position.x-down.position.x)>configuration.touchSlop || abs(change.position.y-down.position.y)>configuration.touchSlop) {moved=true;if(!opened) timer?.cancel()}
-                        if(opened && visible) highlighted=hit(change.position.x+anchor.left,change.position.y+anchor.top)
+                        if(!opened && !visible && (abs(change.position.x-down.position.x)>configuration.touchSlop || abs(change.position.y-down.position.y)>configuration.touchSlop)) {
+                            // Yield immediately to parent horizontalScroll so dragging across Ctrl scrolls smoothly.
+                            moved=true;timer?.cancel()
+                            break
+                        }
+                        if(opened && visible) {
+                            change.consume()
+                            highlighted=hit(change.position.x+anchor.left,change.position.y+anchor.top)
+                        }
                         if(!change.pressed) {
+                            change.consume()
                             released=true;timer?.cancel()
                             if(closingPopup) {closeFromTrigger();lastTap=null}
                             else if(opened) {if(visible && highlighted>=0) choose(highlighted)}
