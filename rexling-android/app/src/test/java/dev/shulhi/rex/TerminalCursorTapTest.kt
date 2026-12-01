@@ -118,6 +118,40 @@ class TerminalCursorTapTest {
     }
 
     @Test
+    fun claudeCodeInverseCursorDetectedWhenAnchorIsOnStatusBar() {
+        val rule = "─".repeat(30)
+        val rows = listOf(
+            "previous output",
+            rule,
+            "❯ hello world ",
+            rule,
+            "status bar",
+        )
+        val cells = rows.flatMapIndexed { y, text ->
+            text.mapIndexed { x, ch ->
+                // Claude Code draws its cursor as a single inverse-video cell (attr = 8) at col 13 (' ')
+                val attr = if (y == 2 && x == 13) 8 else 0
+                TerminalCell(x = x, y = y, text = ch.toString(), foreground = 0, background = 0, attributes = attr, width = 1)
+            }
+        }
+        val s = TerminalScreen(
+            columns = 40,
+            rows = rows.size,
+            cursorX = null,
+            cursorY = null,
+            foreground = 0,
+            background = 0,
+            cells = cells,
+            cursorAnchorX = 10,
+            cursorAnchorY = 4, // anchor drifted onto status bar below the box
+        )
+        // Tap 'w' at col 8 on row 2 -> 5 left from inverse cursor at col 13
+        val plan = TerminalCursorTap.plan(s, tapCol = 8, tapRow = 2, allowHiddenCursorInput = true)
+        assertEquals(left.repeat(5), plan?.sequence)
+        assertTrue(plan?.inInputBox == true)
+    }
+
+    @Test
     fun wideCharacterCountsAsSingleCursorStep() {
         val cells = listOf(
             TerminalCell(0, 0, "a", 0, 0, 0, width = 1),

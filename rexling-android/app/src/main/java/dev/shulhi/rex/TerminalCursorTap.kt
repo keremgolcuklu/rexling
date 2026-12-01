@@ -13,6 +13,7 @@ internal data class CursorTapPlan(
  */
 internal object TerminalCursorTap {
     private const val SEMANTIC_INPUT_ATTR = 1 shl 30
+    private const val INVERSE_ATTR = 8
     private const val MAX_BOX_SPAN = 28
     private const val MAX_STEPS = 240
 
@@ -25,26 +26,47 @@ internal object TerminalCursorTap {
         if (screen.scroll.below > 0L || screen.mouseTracking || screen.alternateScreen) return null
         if (tapRow !in 0 until screen.rows || tapCol !in 0 until screen.columns) return null
 
-        val curX = screen.cursorX ?: screen.cursorAnchorX.takeIf { allowHiddenCursorInput } ?: return null
-        val curY = screen.cursorY ?: screen.cursorAnchorY.takeIf { allowHiddenCursorInput } ?: return null
-        if (curY !in 0 until screen.rows || curX !in 0 until screen.columns) return null
+        val hwX = screen.cursorX
+        val hwY = screen.cursorY
+        val anchorX = screen.cursorAnchorX.takeIf { allowHiddenCursorInput }
+        val anchorY = screen.cursorAnchorY.takeIf { allowHiddenCursorInput }
 
         // Case 1: Semantic shell prompt (OSC 133) — walk horizontally across wrapped input rows
         // using Left/Right so Up/Down never triggers shell history.
-        if (screen.hasSemanticPrompt && screen.isSemanticInputRow(curY)) {
-            if (!isContiguousSemanticInput(screen, curY, tapRow)) return null
-            val sequence = buildSemanticSequence(screen, curX, curY, tapCol, tapRow)
+        val semX = hwX ?: anchorX
+        val semY = hwY ?: anchorY
+        if (semX != null && semY != null &&
+            semY in 0 until screen.rows && semX in 0 until screen.columns &&
+            screen.hasSemanticPrompt && screen.isSemanticInputRow(semY)
+        ) {
+            if (!isContiguousSemanticInput(screen, semY, tapRow)) return null
+            val sequence = buildSemanticSequence(screen, semX, semY, tapCol, tapRow)
             return CursorTapPlan(sequence = sequence, inInputBox = true)
         }
 
         // Case 2: Divider-bounded multi-line TUI text box (e.g. Claude Code, Codex, agy, Pi).
-        val boxBounds = findDividerBoxBounds(screen, curY)
-        if (boxBounds != null) {
-            val (topRow, bottomRow) = boxBounds
-            if (tapRow !in topRow..bottomRow) return null
-            val sequence = buildBoxSequence(screen, curX, curY, tapCol, tapRow, topRow, bottomRow)
-            return CursorTapPlan(sequence = sequence, inInputBox = true)
+        // Some Ink-based CLIs (like Claude Code) hide the hardware cursor and leave cursorAnchor
+        // on the status bar below the box while drawing a single inverse-video cell as the cursor.
+        val tapBox = findDividerBoxBounds(screen, tapRow)
+        if (tapBox != null) {
+            val (topRow, bottomRow) = tapBox
+            val boxCursor = when {
+                hwX != null && hwY != null && hwY in topRow..bottomRow -> hwX to hwY
+                anchorX != null && anchorY != null && anchorY in topRow..bottomRow -> anchorX to anchorY
+                else -> findInverseCursorInBox(screen, topRow, bottomRow)
+            }
+            if (boxCursor != null) {
+                val (curX, curY) = boxCursor
+                if (curX in 0 until screen.columns) {
+                    val sequence = buildBoxSequence(screen, curX, curY, tapCol, tapRow, topRow, bottomRow)
+                    return CursorTapPlan(sequence = sequence, inInputBox = true)
+                }
+            }
         }
+
+        val curX = hwX ?: anchorX ?: return null
+        val curY = hwY ?: anchorY ?: return null
+        if (curY !in 0 until screen.rows || curX !in 0 until screen.columns) return null
 
         // Case 3: Plain single-line prompt fallback (no OSC 133, no box dividers).
         // Restrict strictly to the cursor's own row so tapping scrollback never sends Up/Down.
@@ -53,6 +75,40 @@ internal object TerminalCursorTap {
         val targetCol = tapCol.coerceIn(0, lineEnd)
         val steps = horizontalSteps(screen, curY, curX, targetCol)
         return CursorTapPlan(sequence = repeatArrow(steps, left = targetCol < curX), inInputBox = false)
+    }
+
+    /**
+     * Finds a single-cell inverse-video cursor drawn by Ink/TUI editors (such as Claude Code)
+     * inside a divider-bounded prompt box. Returns null if zero or multiple non-adjacent inverse
+     * runs exist (e.g. highlighted selection/badge) to avoid misidentifying UI chrome as a cursor.
+     */
+    private fun findInverseCursorInBox(screen: TerminalScreen, topRow: Int, bottomRow: Int): Pair<Int, Int>? {
+        var found: Pair<Int, Int>? = null
+        for (row in topRow..bottomRow) {
+            val cells = screen.lines.getOrNull(row) ?: continue
+            var i = 0
+            while (i < cells.size) {
+                val cell = cells[i]
+                if (cell.width > 0 && (cell.attributes and INVERSE_ATTR) != 0) {
+                    // Check if this inverse run is a single character (width 1 or 2), not a multi-char badge/highlight.
+                    val startX = cell.x
+                    var runChars = 0
+                    var j = i
+                    while (j < cells.size && (cells[j].attributes and INVERSE_ATTR) != 0) {
+                        if (cells[j].width > 0) runChars++
+                        j++
+                    }
+                    if (runChars == 1) {
+                        if (found != null) return null
+                        found = startX to row
+                    }
+                    i = j
+                } else {
+                    i++
+                }
+            }
+        }
+        return found
     }
 
     private fun isContiguousSemanticInput(screen: TerminalScreen, curY: Int, tapRow: Int): Boolean {
