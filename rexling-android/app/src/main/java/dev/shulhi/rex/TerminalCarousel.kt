@@ -222,13 +222,16 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
             }
         }
         }
+        val latestFinish by rememberUpdatedState(::finish)
         if(blocks.size>1) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom=bottomOverlayInset).fillMaxWidth().height(paneIndicatorStripHeight)
                 .pointerInput(blocks.size,stride) {
                     val tracker=VelocityTracker()
+                    var totalDrag=0f
                     detectHorizontalDragGestures(
                         onDragStart={
                             if(!settling) {
+                                totalDrag=0f
                                 dragging=true;toast=false;drag=0f
                                 tracker.resetTracking()
                             }
@@ -237,14 +240,15 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                             if(!settling) {
                                 change.consume()
                                 tracker.addPosition(change.uptimeMillis,change.position)
-                                drag+=dragAmount
+                                totalDrag+=dragAmount
+                                drag=totalDrag
                             }
                         },
                         onDragEnd={
-                            if(!settling) finish(drag,tracker.calculateVelocity().x)
+                            if(!settling) latestFinish(totalDrag,tracker.calculateVelocity().x)
                         },
                         onDragCancel={
-                            if(!settling) finish(0f,0f)
+                            if(!settling) latestFinish(0f,0f)
                         },
                     )
                 }
@@ -259,17 +263,20 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                 .semantics {contentDescription="Pane switch indicator";stateDescription=blocks[candidate].id},
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     if(hasMinimap) PaneSwitchMinimap(switchLayout,blocks[candidate].id,Modifier.size(56.dp,36.dp),hazeState=haze)
-                    Row(Modifier.paneFrost(haze,RoundedCornerShape(13.dp)).semantics {contentDescription="Pane switch caption"}.padding(horizontal=6.dp,vertical=4.dp),
-                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.paneFrost(haze,RoundedCornerShape(13.dp)).semantics {contentDescription="Pane switch caption"}.padding(horizontal=10.dp,vertical=6.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         val block=blocks[candidate]
                         val program=programs[block.id] ?: ProgramIdentity.Loading
+                        val dir=directories[block.id].orEmpty()
                         PaneProgramTile(program,Modifier.size(22.dp,18.dp),false,0f)
-                        Column(Modifier.weight(1f,fill=false)) {
+                        Column(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.Center) {
                             Text(program.paneTitle(block.label,titles[block.id].orEmpty()),
                                 fontWeight=FontWeight.Bold,fontSize=12.sp,lineHeight=18.sp,letterSpacing=0.sp,
                                 style=androidx.compose.ui.text.TextStyle(platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false)),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text(directories[block.id].orEmpty(),fontFamily=MonoUi,fontSize=10.sp,lineHeight=14.sp,letterSpacing=0.sp,maxLines=1,
-                                overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(dir.isNotBlank()) {
+                                Text(dir,fontFamily=MonoUi,fontSize=10.sp,lineHeight=14.sp,letterSpacing=0.sp,maxLines=1,
+                                    overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
             }
