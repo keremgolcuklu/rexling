@@ -6,19 +6,24 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +49,7 @@ import androidx.compose.ui.unit.sp
  * Hosts -> collapsible Sessions (with + new tab) -> grouped rounded Tab/Pane cards,
  * with floating glass Settings (left) and Search / Command Palette / Activity (right) controls.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WorkspaceHomeScreen(
     servers: List<ServerProfile>,
@@ -68,6 +74,9 @@ internal fun WorkspaceHomeScreen(
     onRefreshActivity: () -> Unit,
     onNewTabInSession: (SessionTarget) -> Unit,
     onNewSession: () -> Unit,
+    onRenameSession: (SessionTarget, String) -> Boolean,
+    onCloseSession: (SessionTarget) -> Unit,
+    onCloseActiveTab: (WindowItem) -> Unit,
     onOpenServers: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCommandPalette: () -> Unit,
@@ -80,6 +89,8 @@ internal fun WorkspaceHomeScreen(
     var query by remember { mutableStateOf("") }
     var collapsedSessions by remember { mutableStateOf(setOf<String>()) }
     var collapsedActivity by remember { mutableStateOf(setOf<String>()) }
+    var closeSessionTarget by remember { mutableStateOf<SessionTarget?>(null) }
+    var renameSessionTarget by remember { mutableStateOf<SessionTarget?>(null) }
     val searchFocus = remember { FocusRequester() }
 
     BackHandler(enabled = searchOpen || activityMode) {
@@ -392,6 +403,7 @@ internal fun WorkspaceHomeScreen(
                             val isActiveSession = sessionKey == activeSessionKey
 
                             item(key = "session:$sessionKey") {
+                                var sessionMenu by remember { mutableStateOf(false) }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         Modifier
@@ -400,23 +412,50 @@ internal fun WorkspaceHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            target.session.label,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable(role = Role.Button) {
-                                                    collapsedSessions = if (isCollapsed) {
-                                                        collapsedSessions - sessionKey
-                                                    } else {
-                                                        collapsedSessions + sessionKey
-                                                    }
-                                                },
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Box(Modifier.weight(1f)) {
+                                            Text(
+                                                target.session.label,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .combinedClickable(
+                                                        role = Role.Button,
+                                                        onLongClickLabel = "Session options",
+                                                        onLongClick = { sessionMenu = true },
+                                                        onClick = {
+                                                            collapsedSessions = if (isCollapsed) {
+                                                                collapsedSessions - sessionKey
+                                                            } else {
+                                                                collapsedSessions + sessionKey
+                                                            }
+                                                        },
+                                                    ),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            DropdownMenu(
+                                                expanded = sessionMenu,
+                                                onDismissRequest = { sessionMenu = false },
+                                                shape = RoundedCornerShape(18.dp),
+                                                containerColor = colors.surface,
+                                                tonalElevation = 0.dp,
+                                            ) {
+                                                TerminalMenuItem("New tab", ChromeIcon.ADD, enabled = true) {
+                                                    sessionMenu = false
+                                                    onNewTabInSession(target)
+                                                }
+                                                TerminalMenuItem("Rename session", ChromeIcon.EDIT, enabled = true) {
+                                                    sessionMenu = false
+                                                    renameSessionTarget = target
+                                                }
+                                                TerminalMenuItem("Close session", ChromeIcon.DELETE, enabled = true) {
+                                                    sessionMenu = false
+                                                    closeSessionTarget = target
+                                                }
+                                            }
+                                        }
                                         Box(
                                             Modifier
                                                 .size(26.dp)
@@ -493,6 +532,7 @@ internal fun WorkspaceHomeScreen(
                                                         working = working,
                                                         unread = unread,
                                                         onClick = { onSelectActiveWindow(w.id) },
+                                                        onClose = { onCloseActiveTab(w) },
                                                     )
                                                     if (i < visibleWindows.lastIndex) {
                                                         HorizontalDivider(
@@ -673,8 +713,66 @@ internal fun WorkspaceHomeScreen(
             }
         }
     }
+
+    closeSessionTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { closeSessionTarget = null },
+            title = { Text("Close session?") },
+            text = { Text("Close “${target.session.label}” on ${target.server.label}? This ends all running tabs and panes in this session.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val closing = target
+                    closeSessionTarget = null
+                    onCloseSession(closing)
+                }) {
+                    Text("Close", color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { closeSessionTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    renameSessionTarget?.let { target ->
+        var draft by remember(target.key) { mutableStateOf(target.session.label) }
+        AlertDialog(
+            onDismissRequest = { renameSessionTarget = null },
+            title = { Text("Rename session") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    placeholder = { Text("Session name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = draft.trim().isNotEmpty(),
+                    onClick = {
+                        if (onRenameSession(target, draft.trim())) {
+                            renameSessionTarget = null
+                        }
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameSessionTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTabRow(
     programs: List<ProgramIdentity>,
@@ -685,6 +783,7 @@ private fun HomeTabRow(
     working: Boolean,
     unread: Boolean,
     onClick: () -> Unit,
+    onClose: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val showDir = directory.isNotBlank() && !title.contains(directory, ignoreCase = true)
@@ -699,49 +798,71 @@ private fun HomeTabRow(
     } else {
         buildAnnotatedString { append(title) }
     }
+    var rowMenu by remember { mutableStateOf(false) }
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            ProgramStack(programs, paneIndex, framed = true, fixedSlot = false)
-        }
+    Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.weight(1f),
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = if (onClose != null) "Tab options" else null,
+                    onLongClick = if (onClose != null) ({ rowMenu = true }) else null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (working && !title.startsWithBrailleSpinner()) {
-                BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 14.sp)
+            Box(Modifier.width(40.dp).height(32.dp), contentAlignment = Alignment.Center) {
+                ProgramStack(programs, paneIndex, framed = true, fixedSlot = false)
             }
-            Text(
-                labelText,
-                modifier = Modifier.weight(1f, fill = false),
-                fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (working && !title.startsWithBrailleSpinner()) {
+                    BrailleWorkingSpinner(colors.onSurfaceVariant, fontSize = 14.sp)
+                }
+                Text(
+                    labelText,
+                    modifier = Modifier.weight(1f, fill = false),
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (unread) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary),
+                )
+            }
+            ChromeSymbol(
+                ChromeIcon.CHEVRON,
+                Modifier.size(13.dp).rotate(-90f),
+                colors.onSurfaceVariant.copy(alpha = 0.55f),
             )
         }
-        if (unread) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary),
-            )
+        if (onClose != null) {
+            DropdownMenu(
+                expanded = rowMenu,
+                onDismissRequest = { rowMenu = false },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = colors.surface,
+                tonalElevation = 0.dp,
+            ) {
+                TerminalMenuItem("Close tab", ChromeIcon.DELETE, enabled = true) {
+                    rowMenu = false
+                    onClose()
+                }
+            }
         }
-        ChromeSymbol(
-            ChromeIcon.CHEVRON,
-            Modifier.size(13.dp).rotate(-90f),
-            colors.onSurfaceVariant.copy(alpha = 0.55f),
-        )
     }
 }
 

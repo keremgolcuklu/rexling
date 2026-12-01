@@ -993,6 +993,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 homeOpen=false
             },
             onNewSession={newSession=true},
+            onRenameSession=model::renameSession,
+            onCloseSession=model::closeSession,
+            onCloseActiveTab={closeTarget=closeTabTarget(it)},
             onOpenServers={servers=true},
             onOpenSettings={preferencesOpen=true},
             onOpenCommandPalette={menuFocusSearch=true;menu=true},
@@ -1376,7 +1379,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     if(appearance) AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,hazeState=workspaceHaze) {appearance=false}
     if(fontPicker) FontSizeDialog(model.fontSizes,tabWidth.first,model::changeFontSize,hazeState=workspaceHaze) {fontPicker=false}
-    if(newSession) NewSessionDialog(model.activeServer.label,ready,client::createSession) {newSession=false}
+    if(newSession) NewSessionDialog(model.activeServer.label,ready,{name->client.createSession(name).also {if(it) homeOpen=false}}) {newSession=false}
     if(customCommandsOpen) CustomCommandsSheet(customCommands,{updated->
         customCommands=updated
         CommandPaletteStore.saveCustom(context,updated)
