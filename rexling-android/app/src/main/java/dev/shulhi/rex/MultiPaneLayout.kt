@@ -123,6 +123,7 @@ internal fun MultiPaneLayout(
 ) {
     val palette=LocalTerminalPalette.current
     val colorOptions=LocalTerminalColorOptions.current
+    val selectionOptions=LocalTerminalSelectionOptions.current
     val scheme=MaterialTheme.colorScheme
     // Rects are fractions of the tab; normalize to the tiled panes' own bounds.
     val left=placements.minOf {it.x};val top=placements.minOf {it.y}
@@ -316,6 +317,9 @@ internal fun MultiPaneLayout(
                         view.palette=palette
                         view.improveTextContrast=colorOptions.improveContrast
                         view.forceThemePalette=colorOptions.forceThemePalette
+                        view.copyOnSelection=selectionOptions.copyOnSelection
+                        view.playAnimationOnCopy=selectionOptions.playAnimationOnCopy
+                        view.roundedSelectionCorners=selectionOptions.roundedCorners
                         view.textSp=fontSize
                         view.setTerminalPaddingDp(12,8,if(floating) 8 else bottomPaddingDp)
                         view.interactive=live

@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(
             LocalKeepScreenAwake provides model.keepScreenAwake,
             LocalTerminalColorOptions provides TerminalColorOptions(model.improveTextContrast,model.forceThemePalette),
+            LocalTerminalSelectionOptions provides TerminalSelectionOptions(model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners),
             LocalActivePaneHighlight provides model.activePaneHighlight,
         ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
@@ -1056,6 +1057,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             controlled,canAttach,canMutateSession,canTakeControl,client.hasScreen,state.connected,
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
+            model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1142,6 +1144,15 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 })
                 add(CommandPaletteItem("setting:bell-sound","Terminal Bell Sound","",CommandCategory.SETTINGS,ChromeIcon.BELL,listOf("bell","audio","sound","alert"),searchOnly=true,checked=model.terminalBellSound) {
                     model.changeTerminalBellSound(!model.terminalBellSound)
+                })
+                add(CommandPaletteItem("setting:copy-on-select","Copy on Selection","",CommandCategory.SETTINGS,ChromeIcon.COPY,listOf("selection","clipboard","copy","auto","haptic"),searchOnly=true,checked=model.copyOnSelection) {
+                    model.changeCopyOnSelection(!model.copyOnSelection)
+                })
+                add(CommandPaletteItem("setting:copy-animation","Play Animation on Copy","",CommandCategory.SETTINGS,ChromeIcon.COPY,listOf("selection","clipboard","copy","shine","pulse","animation"),searchOnly=true,checked=model.playAnimationOnCopy) {
+                    model.changePlayAnimationOnCopy(!model.playAnimationOnCopy)
+                })
+                add(CommandPaletteItem("setting:rounded-selection","Rounded Selection Corners","",CommandCategory.SETTINGS,ChromeIcon.COPY,listOf("selection","corners","rounded","highlight"),searchOnly=true,checked=model.roundedSelectionCorners) {
+                    model.changeRoundedSelectionCorners(!model.roundedSelectionCorners)
                 })
 
                 add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
@@ -1323,6 +1334,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalBellMode=model.terminalBellMode,onTerminalBellMode=model::changeTerminalBellMode,
         terminalBellSound=model.terminalBellSound,onTerminalBellSound=model::changeTerminalBellSound,
         floatingTabBar=model.floatingTabBar,onFloatingTabBar=model::changeFloatingTabBar,
+        copyOnSelection=model.copyOnSelection,onCopyOnSelection=model::changeCopyOnSelection,
+        playAnimationOnCopy=model.playAnimationOnCopy,onPlayAnimationOnCopy=model::changePlayAnimationOnCopy,
+        roundedSelectionCorners=model.roundedSelectionCorners,onRoundedSelectionCorners=model::changeRoundedSelectionCorners,
         appearanceLabel=when(model.appearance) {Appearance.SYSTEM->"Auto";Appearance.LIGHT->"Light";Appearance.DARK->"Dark"},
         themeName=model.theme(palette.dark).name,
         serverCount=model.servers.size,

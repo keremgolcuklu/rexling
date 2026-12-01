@@ -8,9 +8,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Build
+import android.os.SystemClock
 import android.text.InputType
 import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.InputDevice
@@ -227,6 +233,15 @@ class TerminalView(context: Context) : View(context) {
         set(value) { if (field != value) { field = value; recorded = arrayOfNulls(0); invalidate() } }
     var forceThemePalette: Boolean = false
         set(value) { if (field != value) { field = value; recorded = arrayOfNulls(0); invalidate() } }
+    var copyOnSelection: Boolean = true
+    var playAnimationOnCopy: Boolean = true
+    var roundedSelectionCorners: Boolean = true
+        set(value) { if (field != value) { field = value; if (selection != null) invalidate() } }
+    private var copyAnimRects: List<RectF> = emptyList()
+    private val copyAnimBounds = RectF()
+    private var copyAnimStartMs: Long = 0L
+    private val copyAnimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val copyShinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fonts = TerminalFonts(context)
     private val terminalImages=TerminalImages()
     private data class RecordedRow(val cells: List<TerminalCell>,val recording: TerminalRowRecording,val links: List<TerminalLink>,
@@ -309,7 +324,7 @@ class TerminalView(context: Context) : View(context) {
         val next = max(1, floor(contentWidth / desiredCellWidth).toInt()) to max(1, floor(contentHeight / desiredCellHeight).toInt())
         if (width > 0 && height > 0 && (force || next != dimensions)) { dimensions = next; onDimensions(next.first, next.second) }
     }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {scrollMotion.reset();clearSelection();configureRendering();reportDimensions();reportCursorViewport()}
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {scrollMotion.reset();clearSelection();copyAnimRects=emptyList();configureRendering();reportDimensions();reportCursorViewport()}
     override fun onDraw(canvas: Canvas) {
         val frame = selection?.frame ?: screen ?: return
         val saved = canvas.save()
@@ -429,6 +444,7 @@ class TerminalView(context: Context) : View(context) {
         canvas.restore()
         drawSearchHighlights(canvas,frame)
         drawSelection(canvas)
+        drawCopyAnimation(canvas)
         canvas.restoreToCount(saved)
         if(token!=null) android.os.Trace.endSection()
         android.os.Trace.endSection()
@@ -637,7 +653,7 @@ class TerminalView(context: Context) : View(context) {
     private fun settleScroll() {
         if(scrollMotion.remainder!=0f || scrollPixels!=0f) {scrollPixels=0f;scrollMotion.settle();invalidate()}
     }
-    override fun onDetachedFromWindow() {pointerPress=null;mouseTouch=false;removeCallbacks(cursorTick);awake.detach();clearRows();clearSelection();scrollFling.abortAnimation();touchVelocity?.recycle();touchVelocity=null;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow() {pointerPress=null;mouseTouch=false;removeCallbacks(cursorTick);awake.detach();clearRows();clearSelection();copyAnimRects=emptyList();scrollFling.abortAnimation();touchVelocity?.recycle();touchVelocity=null;super.onDetachedFromWindow()}
     private data class PointerPress(val x: Float,val y: Float)
     private var pointerPress: PointerPress?=null
     private var mouseTouch=false
@@ -832,7 +848,39 @@ class TerminalView(context: Context) : View(context) {
         val selected=selection ?: return false
         if(!selected.frame.hasSemanticPrompt || selectionInputTarget!=imageInputTarget()) return false
         if(onSemanticCopy?.invoke(selected.frame,selected.first.column,selected.first.row,output)!=true) return false
+        triggerCopyFeedback(selected)
         selectionMode?.finish();return true
+    }
+    private fun selectionRects(selected: TerminalSelection): List<RectF> {
+        val maxRight=(width-insetHorizontal).coerceAtLeast(insetHorizontal)
+        return (selected.first.row..selected.last.row).mapNotNull {row->
+            val leftCol=if(row==selected.first.row) selected.first.column else 0
+            val rightCol=if(row==selected.last.row) selected.endColumn(selected.last) else selected.frame.columns
+            val left=(insetHorizontal+leftCol*cellWidth).coerceIn(insetHorizontal,maxRight)
+            val right=(insetHorizontal+rightCol*cellWidth).coerceIn(left,maxRight)
+            val top=insetTop+row*cellHeight
+            val bottom=top+cellHeight
+            if(right>left && bottom>top) RectF(left,top,right,bottom) else null
+        }
+    }
+    private fun triggerCopyFeedback(selected: TerminalSelection) {
+        val haptic=if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
+        performHapticFeedback(haptic)
+        if(!playAnimationOnCopy) return
+        val rects=selectionRects(selected)
+        if(rects.isEmpty()) return
+        copyAnimRects=rects
+        copyAnimBounds.set(rects.first())
+        for(i in 1 until rects.size) copyAnimBounds.union(rects[i])
+        copyAnimStartMs=SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
+    }
+    private fun copySelectionToClipboard(selected: TerminalSelection) {
+        val text=selected.text()
+        if(text.isEmpty()) return
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+            .setPrimaryClip(ClipData.newPlainText("Terminal selection",text))
+        triggerCopyFeedback(selected)
     }
     private fun clearSelection() {
         removeCallbacks(longPress)
@@ -863,7 +911,11 @@ class TerminalView(context: Context) : View(context) {
                 }
                 selectionMode?.invalidateContentRect();invalidate()
             }
-            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {selectionTouch=false;touchVelocity?.recycle();touchVelocity=null}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {
+                val selected=if(event.actionMasked==MotionEvent.ACTION_UP && copyOnSelection && selectionTouch) current else null
+                selectionTouch=false;touchVelocity?.recycle();touchVelocity=null
+                selected?.let(::copySelectionToClipboard)
+            }
         }
         return true
     }
@@ -910,11 +962,17 @@ class TerminalView(context: Context) : View(context) {
             }
             override fun onActionItemClicked(mode: ActionMode,item: MenuItem): Boolean = when(item.itemId) {
                 android.R.id.copy -> {
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Terminal selection",selection?.text().orEmpty()))
+                    selection?.let {copySelectionToClipboard(it)}
                     mode.finish();true
                 }
                 android.R.id.paste -> pasteSelection()
-                android.R.id.selectAll -> {selection?.all();selectionLink=null;invalidate();mode.invalidate();mode.invalidateContentRect();true}
+                android.R.id.selectAll -> {
+                    selection?.let {selected->
+                        selected.all();selectionLink=null
+                        if(copyOnSelection) copySelectionToClipboard(selected)
+                    }
+                    invalidate();mode.invalidate();mode.invalidateContentRect();true
+                }
                 0x524504,0x524505 -> copySemanticSelection(item.itemId==0x524505)
                 0x524501 -> selectedLinkAction(TerminalLinkAction.OPEN)
                 0x524502 -> selectedLinkAction(TerminalLinkAction.COPY_ADDRESS)
@@ -951,12 +1009,17 @@ class TerminalView(context: Context) : View(context) {
     }
     private fun drawSelection(canvas: Canvas) {
         val selected=selection ?: return
+        val radius=if(roundedSelectionCorners) 4f*resources.displayMetrics.density else 0f
         backgroundPaint.color=(palette.accent and 0xffffff) or (0x55 shl 24)
         for(row in selected.first.row..selected.last.row) {
             val left=if(row==selected.first.row) selected.first.column else 0
             val right=if(row==selected.last.row) selected.endColumn(selected.last) else selected.frame.columns
-            canvas.drawRect(insetHorizontal+left*cellWidth,insetTop+row*cellHeight,
-                (insetHorizontal+right*cellWidth).coerceAtMost(width-insetHorizontal),insetTop+(row+1)*cellHeight,backgroundPaint)
+            val leftPx=insetHorizontal+left*cellWidth
+            val topPx=insetTop+row*cellHeight
+            val rightPx=(insetHorizontal+right*cellWidth).coerceAtMost(width-insetHorizontal)
+            val bottomPx=insetTop+(row+1)*cellHeight
+            if(radius>0f) canvas.drawRoundRect(leftPx,topPx,rightPx,bottomPx,radius,radius,backgroundPaint)
+            else canvas.drawRect(leftPx,topPx,rightPx,bottomPx,backgroundPaint)
         }
         backgroundPaint.color=palette.accent
         for((point,end) in listOf(selected.first to false,selected.last to true)) {
@@ -964,6 +1027,42 @@ class TerminalView(context: Context) : View(context) {
             val y=insetTop+(point.row+1)*cellHeight
             canvas.drawCircle(x,y,5*resources.displayMetrics.density,backgroundPaint)
         }
+    }
+    private fun drawCopyAnimation(canvas: Canvas) {
+        if(copyAnimRects.isEmpty()) return
+        val elapsed=SystemClock.uptimeMillis()-copyAnimStartMs
+        val duration=340L
+        if(elapsed>=duration) {copyAnimRects=emptyList();return}
+        val t=(elapsed.toFloat()/duration.toFloat()).coerceIn(0f,1f)
+        val density=resources.displayMetrics.density
+        val radius=if(roundedSelectionCorners) 4f*density else 0f
+        val decay=(1f-t)*(1f-t)
+        val dx=kotlin.math.sin(t*Math.PI*4.0).toFloat()*2.5f*density*decay
+        val pulseAlpha=((1f-t)*0.42f*255f).roundToInt().coerceIn(0,255)
+        copyAnimPaint.color=(palette.accent and 0x00ffffff) or (pulseAlpha shl 24)
+        val span=copyAnimBounds.width().coerceAtLeast(cellWidth*4f)
+        val band=(span*0.45f).coerceIn(28f*density,140f*density)
+        val sweepCenter=copyAnimBounds.left-band+(copyAnimBounds.width()+band*2f)*t
+        val shinePeak=((1f-t*0.45f)*(if(palette.dark) 0.55f else 0.72f)*255f).roundToInt().coerceIn(0,255)
+        val shineColor=0x00ffffff or (shinePeak shl 24)
+        copyShinePaint.shader=LinearGradient(
+            sweepCenter-band/2f,copyAnimBounds.top,
+            sweepCenter+band/2f,copyAnimBounds.top+cellHeight*0.35f,
+            intArrayOf(0,shineColor,0),floatArrayOf(0f,0.5f,1f),Shader.TileMode.CLAMP,
+        )
+        canvas.save()
+        canvas.translate(dx,0f)
+        for(rect in copyAnimRects) {
+            if(radius>0f) {
+                canvas.drawRoundRect(rect,radius,radius,copyAnimPaint)
+                canvas.drawRoundRect(rect,radius,radius,copyShinePaint)
+            } else {
+                canvas.drawRect(rect,copyAnimPaint)
+                canvas.drawRect(rect,copyShinePaint)
+            }
+        }
+        canvas.restore()
+        postInvalidateOnAnimation()
     }
     internal fun flushComposingText(restartIme: Boolean=true) {
         if(deliveringImeInput) return

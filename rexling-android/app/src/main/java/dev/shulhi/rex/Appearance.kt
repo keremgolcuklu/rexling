@@ -45,7 +45,14 @@ internal data class TerminalColorOptions(
     val forceThemePalette: Boolean = false,
 )
 
+internal data class TerminalSelectionOptions(
+    val copyOnSelection: Boolean = true,
+    val playAnimationOnCopy: Boolean = true,
+    val roundedCorners: Boolean = true,
+)
+
 internal val LocalTerminalColorOptions = androidx.compose.runtime.compositionLocalOf { TerminalColorOptions() }
+internal val LocalTerminalSelectionOptions = androidx.compose.runtime.compositionLocalOf { TerminalSelectionOptions() }
 internal val LocalActivePaneHighlight = androidx.compose.runtime.compositionLocalOf { ActivePaneHighlight.ACCENT }
 
 internal class TerminalTextColors {

@@ -158,6 +158,9 @@ private fun RexSettingsDivider() {
     terminalBellMode: TerminalBellMode=TerminalBellMode.BOTH,onTerminalBellMode: (TerminalBellMode)->Unit={},
     terminalBellSound: Boolean=false,onTerminalBellSound: (Boolean)->Unit={},
     floatingTabBar: Boolean=true,onFloatingTabBar: (Boolean)->Unit={},
+    copyOnSelection: Boolean=true,onCopyOnSelection: (Boolean)->Unit={},
+    playAnimationOnCopy: Boolean=true,onPlayAnimationOnCopy: (Boolean)->Unit={},
+    roundedSelectionCorners: Boolean=true,onRoundedSelectionCorners: (Boolean)->Unit={},
     appearanceLabel: String="",themeName: String="",serverCount: Int=0,versionLabel: String="") {
     val frost=Modifier.drawerFrost(hazeState,BottomSheetDefaults.ExpandedShape)
     var page by rememberSaveable {mutableStateOf<SettingsPage?>(null)}
@@ -344,6 +347,37 @@ private fun RexSettingsDivider() {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        SettingsSection("Selection",compact=true) {
+                            Row(Modifier.fillMaxWidth().toggleable(copyOnSelection,role=Role.Switch,onValueChange=onCopyOnSelection)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Copy on selection",style=SettingsType.row)
+                                    Text("Automatically copy selected terminal text to the clipboard with haptic feedback.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=copyOnSelection,onCheckedChange=null)
+                            }
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(playAnimationOnCopy,role=Role.Switch,onValueChange=onPlayAnimationOnCopy)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Play animation on copy",style=SettingsType.row)
+                                    Text("Subtle shimmer and micro-pulse across copied text.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=playAnimationOnCopy,onCheckedChange=null)
+                            }
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(roundedSelectionCorners,role=Role.Switch,onValueChange=onRoundedSelectionCorners)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Rounded selection corners",style=SettingsType.row)
+                                    Text("Softly round the corners of terminal text highlights.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=roundedSelectionCorners,onCheckedChange=null)
                             }
                         }
                         SettingsSection("Port forwarding",compact=true) {

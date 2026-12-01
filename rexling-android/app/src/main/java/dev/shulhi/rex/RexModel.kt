@@ -303,6 +303,15 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var activePaneHighlight by mutableStateOf(ActivePaneHighlight.fromKey(preferences.getString("active_pane_highlight",null)))
         private set
     internal fun changeActivePaneHighlight(value: ActivePaneHighlight) {activePaneHighlight=value;preferences.edit {putString("active_pane_highlight",value.key)}}
+    internal var copyOnSelection by mutableStateOf(preferences.getBoolean("copy_on_selection",true))
+        private set
+    internal fun changeCopyOnSelection(value: Boolean) {copyOnSelection=value;preferences.edit {putBoolean("copy_on_selection",value)}}
+    internal var playAnimationOnCopy by mutableStateOf(preferences.getBoolean("play_animation_on_copy",true))
+        private set
+    internal fun changePlayAnimationOnCopy(value: Boolean) {playAnimationOnCopy=value;preferences.edit {putBoolean("play_animation_on_copy",value)}}
+    internal var roundedSelectionCorners by mutableStateOf(preferences.getBoolean("rounded_selection_corners",true))
+        private set
+    internal fun changeRoundedSelectionCorners(value: Boolean) {roundedSelectionCorners=value;preferences.edit {putBoolean("rounded_selection_corners",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))
