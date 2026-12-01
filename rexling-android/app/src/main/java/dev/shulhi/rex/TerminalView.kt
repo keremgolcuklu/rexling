@@ -818,11 +818,15 @@ class TerminalView(context: Context) : View(context) {
         super.performClick()
         val input=hit?.takeIf {showKeyboard && it.scroll.below==0L}
         val cursorTap=input!=null && row==inputCursorRow(input)
-        val promptTap=input!=null && (input.isSemanticInputRow(row) ||
+        val cursorMove=input?.let {TerminalCursorTap.plan(it,col,row,allowHiddenCursorInput)}
+        val promptTap=input!=null && (input.isSemanticInputRow(row) || cursorMove?.inInputBox==true ||
             cursorTap && !input.hasSemanticPrompt && !input.mouseTracking && !input.alternateScreen)
         if(!controlled) onActivate(promptTap || cursorTap && allowHiddenCursorInput)
-        else if(promptTap) keyboard()
-        else if(cursorTap) onCursorTap()
+        else {
+            if(promptTap) keyboard()
+            else if(cursorTap) onCursorTap()
+            if(cursorMove!=null && cursorMove.sequence.isNotEmpty()) onInput(cursorMove.sequence)
+        }
     }
     internal fun copySemanticSelection(output: Boolean): Boolean {
         val selected=selection ?: return false
