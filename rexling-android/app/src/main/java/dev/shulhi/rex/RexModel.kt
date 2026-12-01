@@ -261,6 +261,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var neovimShortcutHaptics by mutableStateOf(preferences.getBoolean("neovim_shortcut_haptics",true))
         private set
     internal fun changeNeovimShortcutHaptics(value: Boolean) {neovimShortcutHaptics=value;preferences.edit {putBoolean("neovim_shortcut_haptics",value)}}
+    internal var terminalBellMode by mutableStateOf(TerminalBellMode.fromKey(preferences.getString("terminal_bell_mode",null)))
+        private set
+    internal fun changeTerminalBellMode(value: TerminalBellMode) {terminalBellMode=value;preferences.edit {putString("terminal_bell_mode",value.key)}}
+    internal var terminalBellSound by mutableStateOf(preferences.getBoolean("terminal_bell_sound",false))
+        private set
+    internal fun changeTerminalBellSound(value: Boolean) {terminalBellSound=value;preferences.edit {putBoolean("terminal_bell_sound",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))

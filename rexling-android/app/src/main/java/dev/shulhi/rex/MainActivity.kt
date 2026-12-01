@@ -313,6 +313,38 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         seenTerminalNotificationSerial=newest.serial
         if(model.terminalNotifications) activeTerminalNotification=newest
     }
+    var seenBellSerial by remember(model.activeServerId,state.connectionEpoch) {
+        mutableStateOf(state.terminalBell?.serial ?: 0L)
+    }
+    var paneBellSerials by remember(model.activeServerId,displayedSession) {
+        mutableStateOf<Map<String,Long>>(emptyMap())
+    }
+    var bellWindows by remember(model.activeServerId,displayedSession) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    val bellHaptic=androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(window?.id) {
+        val currentWin=window?.id
+        if(currentWin!=null && currentWin in bellWindows) bellWindows=bellWindows-currentWin
+    }
+    LaunchedEffect(state.terminalBell,model.terminalBellMode,model.terminalBellSound) {
+        val bell=state.terminalBell ?: return@LaunchedEffect
+        if(bell.serial<=seenBellSerial) return@LaunchedEffect
+        seenBellSerial=bell.serial
+        if(bell.session==displayedSession) {
+            val visibleInCurrent=bell.block==chosen || tiles?.any {it.id==bell.block}==true || floatingOverlay.any {it.id==bell.block}
+            if(visibleInCurrent && bell.block.isNotBlank()) {
+                paneBellSerials=paneBellSerials+(bell.block to bell.serial)
+            } else {
+                val targetWin=windows.firstOrNull {w->w.blocks.any {it.id==bell.block}}?.id
+                if(targetWin!=null && targetWin!=window?.id) bellWindows=bellWindows+targetWin
+            }
+            if(model.terminalBellMode.haptic) {
+                bellHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
+            if(model.terminalBellSound) playTerminalBellSound(context)
+        }
+    }
     LaunchedEffect(activeTerminalNotification?.serial) {
         val serial=activeTerminalNotification?.serial ?: return@LaunchedEffect
         kotlinx.coroutines.delay(6000)
@@ -623,15 +655,24 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             onMinimizeFloating=::minimizeFloating,onDockFloating={dockFloatingPane=it},
                             onClosePane={id->blocks.firstOrNull {it.id==id}?.let {closeTarget=closePaneTarget(it)}},
                             floatingMotion=floatingMotion,
+                            bellSerials=paneBellSerials,
+                            bellVisualEnabled=model.terminalBellMode.visual,
                         )
-                        else LiveTerminal(client,carouselBlocks,chosen,liveBlock,state.programs,controlled,fontSize,
-                            client::type,client::scroll,client::wheel,client::takeControl,client::scrollToBottom,client::resize,::openPane,{picker="panes"},onView,
-                            Modifier.fillMaxSize(),floatingDock=floating.isNotEmpty(),paneLayout=window?.layout.orEmpty(),titles=state.titles,directories=state.directories,
-                            hazeState=terminalHaze,captureBackdrop=captureTerminal,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,
-                            keyboardChrome={if(model.toolbarWithKeyboardOnly) toolbarHeight[0] else 0},
-                            headerHeightSaved=currentHeaderSavings,headerOverlap=currentHeaderOverlap,
-                            squareCorners=squarePaneCorners,extendsUnderNavigation=extendUnderNav,
-                            navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
+                        else {
+                            LiveTerminal(client,carouselBlocks,chosen,liveBlock,state.programs,controlled,fontSize,
+                                client::type,client::scroll,client::wheel,client::takeControl,client::scrollToBottom,client::resize,::openPane,{picker="panes"},onView,
+                                Modifier.fillMaxSize(),floatingDock=floating.isNotEmpty(),paneLayout=window?.layout.orEmpty(),titles=state.titles,directories=state.directories,
+                                hazeState=terminalHaze,captureBackdrop=captureTerminal,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,
+                                keyboardChrome={if(model.toolbarWithKeyboardOnly) toolbarHeight[0] else 0},
+                                headerHeightSaved=currentHeaderSavings,headerOverlap=currentHeaderOverlap,
+                                squareCorners=squarePaneCorners,extendsUnderNavigation=extendUnderNav,
+                                navigationClearance=singlePaneNavigationClearance,bottomOverlayInset=bottomOverlayInset,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop)
+                            TerminalBellOverlay(
+                                bellSerial=paneBellSerials[chosen] ?: 0L,
+                                enabled=model.terminalBellMode.visual,
+                                cornerRadius=if(squarePaneCorners) 0.dp else 10.dp,
+                            )
+                        }
                         if(window!=null && singlePane!=null && !terminalSearchOpen && activeTerminalNotification==null) {
                             val cornerModifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(6.dp)
                             if(showSinglePaneActions) {
@@ -678,7 +719,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     }
                     if(state.connected || state.phase=="preview" || client.hasScreen) {
                         WorkspaceBottomBar(model,client,state,windows,activeWindowId,displayedSession,
-                            tabLayout.side,extendUnderNav,changingSession,!workspaceBackdrop,activityBadges.tabs,
+                            tabLayout.side,extendUnderNav,changingSession,!workspaceBackdrop,activityBadges.tabs,bellWindows,
                             controlled,ready,keyboardVisible,keyTarget,toolbarHeight,
                             onCloseTab={closeTarget=closeTabTarget(it)},onPaste=::pasteClipboard,onKeyboard=::toggleKeyboard,
                             actions={tabActions(false)})
@@ -936,6 +977,14 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             ),
             showProgramResume=showProgramResume,
             programResume=state.programResume,
+            transportLabel=when {
+                !state.connected -> ""
+                NetworkSettings.route(model.activeServer.endpoint)==ServerNetworkRoute.BUILTIN -> "Tailscale"
+                model.activeServer.endpoint.startsWith("ssh://",ignoreCase=true) -> "SSH"
+                else -> "HTTPS"
+            },
+            rttMs=if(state.connected) state.rttMs else null,
+            reconnectCount=if(state.connected) state.reconnectCount else 0,
             onPreferences={preferencesOpen=true},
             onClosePane=chosenBlock?.takeIf {ready}?.let {block-> {closeTarget=closePaneTarget(block)} },
             onDismiss={menu=false;menuFocusSearch=false},
@@ -963,6 +1012,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         toolbarSystemColors=model.toolbarSystemColors,onToolbarSystemColors=model::changeToolbarSystemColors,
         compactHeaderMode=model.compactHeaderMode,onCompactHeaderMode=model::changeCompactHeaderMode,
         immersiveStatusBar=model.immersiveStatusBar,onImmersiveStatusBar=model::changeImmersiveStatusBar,
+        terminalBellMode=model.terminalBellMode,onTerminalBellMode=model::changeTerminalBellMode,
+        terminalBellSound=model.terminalBellSound,onTerminalBellSound=model::changeTerminalBellSound,
         tabLayouts=model.tabLayouts,tabWidth=tabWidth,onTabLayout=model::changeTabLayout,
         paneLayouts=model.paneLayouts,paneOrientation=paneOrientation,onPaneLayout=model::changePaneLayout,
         codexTitleAttention=model.experimentalCodexAttention,onCodexTitleAttention=model::changeCodexAttention,
@@ -1078,7 +1129,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
 
 @Composable private fun WorkspaceBottomBar(
     model: RexModel,client: RexConnection,state: AppState,windows: List<WindowItem>,activeWindowId: String,session: String,
-    sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,
+    sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
     onCloseTab: (WindowItem)->Unit,onPaste: ()->Boolean,onKeyboard: ()->Unit,actions: @Composable ()->Unit,
 ) {
@@ -1096,7 +1147,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
             paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
             onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
-            tabAttention={window->tabAttention[window.id] ?: 0},paneProgress={window->
+            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,paneProgress={window->
                 state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
                     ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
             },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->

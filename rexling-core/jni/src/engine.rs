@@ -473,6 +473,11 @@ struct Actor {
     clipboard: Value,
     terminal_notification_serial: u64,
     terminal_notifications: VecDeque<Value>,
+    bell_serial: u64,
+    terminal_bell: Value,
+    rtt_ms: Option<u32>,
+    reconnect_count: u32,
+    has_connected_once: bool,
     keymap_hash: String,
     keymap_reply: Option<ProgramTask>,
     rex_actions: Value,
@@ -575,6 +580,11 @@ impl Actor {
             clipboard_serial: 0,clipboard: Value::Null,
             terminal_notification_serial: 0,
             terminal_notifications: VecDeque::new(),
+            bell_serial: 0,
+            terminal_bell: Value::Null,
+            rtt_ms: None,
+            reconnect_count: 0,
+            has_connected_once: false,
             keymap_hash: String::new(),
             keymap_reply: None,
             rex_actions: json!([]),
@@ -663,6 +673,9 @@ impl Actor {
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "undoClose":self.undo_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "terminalNotifications":self.terminal_notifications,
+                "terminalBell":self.terminal_bell,
+                "rttMs":self.rtt_ms,
+                "reconnectCount":self.reconnect_count,
                 "rexActions":self.rex_actions,
                 "rexBindings":self.rex_bindings,
                 "activePrompt":self.pending_prompts.front().cloned().unwrap_or(Value::Null),
@@ -1045,6 +1058,10 @@ impl Actor {
         }
         self.controlled = false;
         self.owned_blocks.clear();
+        self.terminal_bell = Value::Null;
+        self.rtt_ms = None;
+        self.reconnect_count = 0;
+        self.has_connected_once = false;
     }
     fn lose_connections(&mut self) {
         self.program_resume = None;
@@ -1054,7 +1071,7 @@ impl Actor {
         self.owned_blocks.clear();
         self.retained_floating=None;
         self.mirror.clear();
-        self.progress_reports.clear();self.terminal_notifications.clear();self.activity_dirty=true;
+        self.progress_reports.clear();self.terminal_notifications.clear();self.terminal_bell=Value::Null;self.rtt_ms=None;self.activity_dirty=true;
         self.keymap_hash.clear();self.keymap_reply=None;self.rex_actions=json!([]);self.rex_bindings=json!([]);
         self.action_replies.clear();self.client_reply_tasks.clear();self.pending_prompts.clear();
         self.client_action_events.clear();self.action_notice=Value::Null;
@@ -1146,7 +1163,14 @@ impl Actor {
             .call("session.attach_all", json!({"event_scope":"all"}))
             .await?["sessions"]
             .clone();
+        let rtt_start = tokio::time::Instant::now();
         let who = control.call("server.whoami", json!({})).await?;
+        self.rtt_ms = Some(rtt_start.elapsed().as_millis().min(60_000) as u32);
+        if self.has_connected_once {
+            self.reconnect_count = self.reconnect_count.saturating_add(1);
+        } else {
+            self.has_connected_once = true;
+        }
         self.identity = who["principal"]["display"]
             .as_str()
             .unwrap_or("Connected")
@@ -1354,6 +1378,9 @@ impl Actor {
     }
     fn apply_program_details(&mut self, details: Value) {
         if !self.progress_reports.is_empty() {self.activity_dirty=true;}
+        if let Some(ms) = details["rttMs"].as_u64() {
+            self.rtt_ms = Some(ms.min(60_000) as u32);
+        }
         self.programs=details["programs"].clone();self.directories=details["directories"].clone();
         self.titles=details["titles"].clone();self.working=details["working"].clone();
         self.title_owners=details["owners"].clone();
@@ -1394,6 +1421,20 @@ impl Actor {
     }
     async fn event(&mut self, event: Value) -> Result<()> {
         let event = &event["payload"];
+        if matches!(event["type"].as_str(), Some("event_dropped" | "client_script_events_dropped")) {
+            self.activity_full = true;
+            self.program_refresh = tokio::time::Instant::now();
+            let _ = self.refresh_close_view().await;
+            self.action_notice_serial += 1;
+            self.action_notice = json!({
+                "serial": self.action_notice_serial,
+                "action": "server.events",
+                "ok": false,
+                "message": "Some server events were dropped — view refreshed",
+            });
+            self.publish();
+            return Ok(());
+        }
         if event["type"] == "keymap_changed" {
             if !self.monitoring {
                 let hash = event["payload"]["hash"].as_str().unwrap_or("");
@@ -1509,6 +1550,16 @@ impl Actor {
                     }
                     if name=="progress_report" {
                         if crate::progress::update(&mut self.progress_reports,sid,id,&block["payload"]) {self.activity_dirty=true;self.publish();}
+                        return Ok(());
+                    }
+                    if name=="bell" {
+                        self.bell_serial += 1;
+                        self.terminal_bell = json!({
+                            "serial": self.bell_serial,
+                            "session": sid,
+                            "block": id,
+                        });
+                        self.publish();
                         return Ok(());
                     }
                     if name=="desktop_notification" {
@@ -2850,10 +2901,15 @@ fn program_task(
                 let mut titles = serde_json::Map::new();
                 let mut working = Vec::new();
                 let mut owners = serde_json::Map::new();
+                let mut rtt_ms: Option<u64> = None;
                 let mut broken = false;
                 for (index, id) in ids.iter().take(64).enumerate() {
+                    let started = tokio::time::Instant::now();
                     match lease.control().terminal(&session, id, "process", json!({})).await {
                         Ok(process) => {
+                            if rtt_ms.is_none() {
+                                rtt_ms = Some(started.elapsed().as_millis().min(60_000) as u64);
+                            }
                             let status = lease
                                 .control()
                                 .terminal(&session, id, "program_status", json!({}))
@@ -2898,6 +2954,7 @@ fn program_task(
                     "titles": titles,
                     "working": working,
                     "owners": owners,
+                    "rttMs": rtt_ms,
                 }));
             }
             unreachable!()

@@ -7,7 +7,8 @@
 typedef void (*ApcFn)(void *, uint8_t, const uint8_t *, size_t);
 typedef void (*RowFn)(void *, uint32_t, const uint32_t *, const uint8_t *, uint16_t);
 typedef void (*CellFn)(void *, uint16_t, uint16_t, const uint32_t *, size_t,
-                       const uint8_t *, const uint8_t *, uint32_t, uint8_t, const uint8_t *, size_t);
+                       const uint8_t *, const uint8_t *, uint32_t, uint8_t, const uint8_t *, size_t,
+                       uint8_t, uint32_t);
 typedef struct {
   uint16_t columns, rows, cursor_x, cursor_y;
   uint8_t cursor_visible, foreground[3], background[3];
@@ -606,7 +607,18 @@ int rp_frame(RpTerminal *t, RpFrame *frame, CellFn callback, void *userdata) {
         if(uri_len>65536) {uri_len=0;r=0;}
         if(r!=0)goto done;
       }
-      callback(userdata,x++,y,graphemes,count,(const uint8_t *)&fg,(const uint8_t *)&bg,flags,width,uri,uri_len);
+      uint8_t ul_style=(uint8_t)(GHOSTTY_STYLE_UNDERLINE(style) & 7);
+      uint32_t ul_color=0;
+      if(ul_style!=0) {
+        if(style.underline_color.tag==GHOSTTY_STYLE_COLOR_RGB) {
+          GhosttyColorRgb c=style.underline_color.value.rgb;
+          ul_color=0xFF000000u | ((uint32_t)c.r<<16) | ((uint32_t)c.g<<8) | (uint32_t)c.b;
+        } else if(style.underline_color.tag==GHOSTTY_STYLE_COLOR_PALETTE) {
+          GhosttyColorRgb c=colors.palette[style.underline_color.value.palette];
+          ul_color=0xFF000000u | ((uint32_t)c.r<<16) | ((uint32_t)c.g<<8) | (uint32_t)c.b;
+        }
+      }
+      callback(userdata,x++,y,graphemes,count,(const uint8_t *)&fg,(const uint8_t *)&bg,flags,width,uri,uri_len,ul_style,ul_color);
     }
   }
 done:

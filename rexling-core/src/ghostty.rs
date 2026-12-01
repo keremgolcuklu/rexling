@@ -10,8 +10,21 @@ use std::{
 };
 
 type ApcFn = unsafe extern "C" fn(*mut c_void, u8, *const u8, usize);
-type CellFn =
-    unsafe extern "C" fn(*mut c_void, u16, u16, *const u32, usize, *const u8, *const u8, u32, u8, *const u8, usize);
+type CellFn = unsafe extern "C" fn(
+    *mut c_void,
+    u16,
+    u16,
+    *const u32,
+    usize,
+    *const u8,
+    *const u8,
+    u32,
+    u8,
+    *const u8,
+    usize,
+    u8,
+    u32,
+);
 #[repr(C)]
 #[derive(Default)]
 struct RawFrame {
@@ -103,6 +116,8 @@ pub struct Cell {
     pub attributes: u32,
     pub width: u8,
     pub hyperlink: Option<String>,
+    pub underline_style: u8,
+    pub underline_color: u32,
 }
 #[derive(Debug)]
 pub struct Frame {
@@ -496,6 +511,8 @@ impl Terminal {
             width: u8,
             uri: *const u8,
             uri_len: usize,
+            underline_style: u8,
+            underline_color: u32,
         ) {
             let points = if len == 0 {
                 &[]
@@ -521,6 +538,8 @@ impl Terminal {
                     attributes,
                     width,
                     hyperlink: if uri_len==0 {None} else {Some(String::from_utf8_lossy(std::slice::from_raw_parts(uri,uri_len)).into_owned())},
+                    underline_style,
+                    underline_color,
                 });
             }
         }

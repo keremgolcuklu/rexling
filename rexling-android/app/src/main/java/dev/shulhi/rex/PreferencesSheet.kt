@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.dp
     immersiveStatusBar: Boolean=false,onImmersiveStatusBar: (Boolean)->Unit={},
     toolbarSystemColors: Boolean=false,onToolbarSystemColors: (Boolean)->Unit={},
     hideKeyboardAfterSending: Boolean=false,onHideKeyboardAfterSending: (Boolean)->Unit={},
-    separateSendAndNewline: Boolean=false,onSeparateSendAndNewline: (Boolean)->Unit={}) {
+    separateSendAndNewline: Boolean=false,onSeparateSendAndNewline: (Boolean)->Unit={},
+    terminalBellMode: TerminalBellMode=TerminalBellMode.BOTH,onTerminalBellMode: (TerminalBellMode)->Unit={},
+    terminalBellSound: Boolean=false,onTerminalBellSound: (Boolean)->Unit={}) {
     // Built outside the sheet on purpose: the frost redraws when its host window draws, and inside the
     // sheet that host is the sheet's own window, which then redraws itself every frame while open.
     val frost=Modifier.drawerFrost(hazeState,BottomSheetDefaults.ExpandedShape)
@@ -170,6 +172,21 @@ import androidx.compose.ui.unit.dp
                 SettingsRow("SSH keys","Save and reuse private keys across servers",SettingsGlyph.KEY,onSshKeys)
                 SettingsDivider()
                 SettingsRow("Background alerts","Task completions and attention alerts",SettingsGlyph.ALERTS,onAlerts)
+                SettingsDivider()
+                Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text("Terminal bell",style=SettingsType.row)
+                    Text("Subtle pane edge glow and haptic pulse when a program rings BEL.",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    PreferenceSegments(TerminalBellMode.entries,terminalBellMode,{it.label},showCheck=true,onSelect=onTerminalBellMode)
+                }
+                SettingsDivider()
+                Row(Modifier.fillMaxWidth().toggleable(terminalBellSound,role=androidx.compose.ui.semantics.Role.Switch,onValueChange=onTerminalBellSound)
+                    .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text("Play bell sound",style=SettingsType.row)
+                        Text("Play the system notification tone on terminal bell.",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked=terminalBellSound,onCheckedChange=null)
+                }
             }
             SettingsSection("Port forwarding",compact=true) {
                 Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp)) {

@@ -55,6 +55,57 @@ class TerminalView(context: Context) : View(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {if(event.actionMasked==MotionEvent.ACTION_DOWN) awake.activity();return super.dispatchTouchEvent(event)}
     var interactive = true
         set(value) {if(field!=value) {field=value;if(!value) {pointerPress=null;mouseTouch=false;clearSelection()};refreshCursorBlink()}}
+    private val underlinePath=android.graphics.Path()
+    private val underlinePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply {style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+    private fun drawUnderline(canvas: Canvas,x: Float,width: Float,baseline: Float,style: Int,color: Int,alpha: Int) {
+        val density=resources.displayMetrics.density.coerceAtLeast(1f)
+        val stroke=density.coerceAtLeast(1f)
+        val y=(baseline+2f*density).coerceAtMost(cellHeight-stroke)
+        underlinePaint.color=color
+        underlinePaint.alpha=alpha
+        underlinePaint.strokeWidth=stroke
+        underlinePaint.pathEffect=null
+        when(style) {
+            2 -> {
+                val top=(y-stroke*1.4f).coerceAtLeast(baseline+0.5f)
+                val bottom=(y+stroke*0.9f).coerceAtMost(cellHeight-stroke*0.5f)
+                canvas.drawLine(x,top,x+width,top,underlinePaint)
+                canvas.drawLine(x,bottom,x+width,bottom,underlinePaint)
+            }
+            3 -> {
+                val amp=(stroke*1.25f).coerceAtMost((cellHeight-baseline)*0.4f).coerceAtLeast(1f)
+                val wave=(cellWidth*0.5f).coerceAtLeast(4f*density)
+                val mid=(y-amp*0.35f).coerceIn(baseline+amp,cellHeight-amp)
+                underlinePath.reset()
+                val step=(wave*0.25f).coerceAtLeast(1.5f)
+                var cx=x
+                val end=x+width
+                var first=true
+                while(cx<=end+0.01f) {
+                    val px=cx.coerceAtMost(end)
+                    val py=mid+amp*kotlin.math.sin((px/wave)*2.0*kotlin.math.PI).toFloat()
+                    if(first) {underlinePath.moveTo(px,py);first=false} else underlinePath.lineTo(px,py)
+                    if(px>=end) break
+                    cx+=step
+                }
+                canvas.drawPath(underlinePath,underlinePaint)
+            }
+            4 -> {
+                val dot=stroke.coerceAtLeast(1.5f)
+                underlinePaint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dot,dot*1.8f),x)
+                canvas.drawLine(x,y,x+width,y,underlinePaint)
+                underlinePaint.pathEffect=null
+            }
+            5 -> {
+                val dash=(cellWidth*0.42f).coerceAtLeast(3f*density)
+                val gap=(cellWidth*0.28f).coerceAtLeast(2f*density)
+                underlinePaint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dash,gap),x)
+                canvas.drawLine(x,y,x+width,y,underlinePaint)
+                underlinePaint.pathEffect=null
+            }
+            else -> canvas.drawLine(x,y,x+width,y,underlinePaint)
+        }
+    }
     private var selection: TerminalSelection?=null
     var searchState: TerminalSearchState?=null
         set(value) {if(field!=value) {field=value;invalidate()}}
@@ -514,7 +565,11 @@ class TerminalView(context: Context) : View(context) {
                 }
             }
             paint.strokeWidth=resources.displayMetrics.density.coerceAtLeast(1f)
-            if(cell.attributes and 64!=0) canvas.drawLine(x,baseline+2,x+allocated,baseline+2,paint)
+            val ulStyle=if(cell.underlineStyle!=0) cell.underlineStyle else if(cell.attributes and 64!=0) 1 else 0
+            if(ulStyle!=0) {
+                val ulColor=if(cell.underlineColor!=0) cell.underlineColor else paint.color
+                drawUnderline(canvas,x,allocated,baseline,ulStyle,ulColor,paint.alpha)
+            }
             if(cell.attributes and 32!=0) canvas.drawLine(x,cellHeight/2,x+allocated,cellHeight/2,paint)
             paint.alpha=255
         }

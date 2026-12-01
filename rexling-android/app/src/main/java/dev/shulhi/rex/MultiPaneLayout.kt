@@ -118,6 +118,8 @@ internal fun MultiPaneLayout(
         client.dropPane(session,window,source,target,position,placements.map {it.id})
     },
     floatingMotion: FloatingPaneMotion?=null,
+    bellSerials: Map<String,Long> = emptyMap(),
+    bellVisualEnabled: Boolean = true,
 ) {
     val palette=LocalTerminalPalette.current
     val scheme=MaterialTheme.colorScheme
@@ -446,6 +448,13 @@ internal fun MultiPaneLayout(
                             .clickable(enabled=!moving,interactionSource=remember {MutableInteractionSource()},
                                 indication=null,role=Role.Button) {menuFor=pane.id})
                     }
+                }
+                if(!retiring) {
+                    TerminalBellOverlay(
+                        bellSerial=bellSerials[pane.id] ?: 0L,
+                        enabled=bellVisualEnabled,
+                        cornerRadius=if(floating) 14.dp else 10.dp,
+                    )
                 }
             }
         }

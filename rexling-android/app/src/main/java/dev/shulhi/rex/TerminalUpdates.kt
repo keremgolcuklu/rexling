@@ -25,7 +25,7 @@ internal class TerminalUpdates(
         require(bytes.size in 17..134217728) {"Invalid terminal packet size"}
         val data=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val version=data.int
-        require(version==0x31545852 || version==0x32545852 || version==0x33545852 || version==0x34545852 || version==0x35545852 || version==0x36545852 || version==0x37545852 || version==0x38545852) {"Unsupported terminal packet"}
+        require(version==0x31545852 || version==0x32545852 || version==0x33545852 || version==0x34545852 || version==0x35545852 || version==0x36545852 || version==0x37545852 || version==0x38545852 || version==0x39545852) {"Unsupported terminal packet"}
         val nextRevision=data.long;require(nextRevision>revision)
         fun text(): String {val n=data.int;require(n>=0 && n<=data.remaining());val raw=ByteArray(n);data.get(raw);return raw.toString(Charsets.UTF_8)}
         val metadata=text()
@@ -52,8 +52,14 @@ internal class TerminalUpdates(
                     val cells=List(count) {
                         val col=data.short.toInt() and 0xffff;val width=data.get().toInt() and 0xff
                         val attrs=data.int;val foreground=data.int;val background=data.int
+                        var ulStyle=if(attrs and 64!=0) 1 else 0
+                        var ulColor=0
+                        if(version>=0x39545852 && attrs and 64!=0) {
+                            ulStyle=data.get().toInt() and 0xff
+                            ulColor=data.int
+                        }
                         require(col<columns && width<=2)
-                        TerminalCell(col,row,text(),foreground,background,attrs,width)
+                        TerminalCell(col,row,text(),foreground,background,attrs,width,underlineStyle=ulStyle,underlineColor=ulColor)
                     }
                     return if(version>=0x33545852) {
                         val n=data.short.toInt() and 0xffff;require(n<=columns)

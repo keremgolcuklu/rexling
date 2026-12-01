@@ -76,6 +76,7 @@ fn same_row(a: &[Cell], b: &[Cell]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| {
         a.x == b.x && a.width == b.width && a.attributes == b.attributes && a.foreground == b.foreground
             && a.background == b.background && a.text == b.text && a.hyperlink == b.hyperlink
+            && a.underline_style == b.underline_style && a.underline_color == b.underline_color
     })
 }
 /// Scroll distance between two frames: how far the viewport's top moved in
@@ -100,6 +101,10 @@ fn encode_row(out: &mut Vec<u8>, row: &[Cell]) {
             u32le(out, cell.attributes);
             u32le(out, rgb(cell.foreground));
             u32le(out, rgb(cell.background));
+            if cell.attributes & 64 != 0 {
+                out.push(cell.underline_style);
+                u32le(out, cell.underline_color);
+            }
             text(out, &cell.text);
         }
         // Sparse contiguous link ranges keep ordinary rows cheap.
@@ -219,7 +224,7 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
     }
     let base = &state.wire;
     let reset = after != base.revision || base.key != state.key;
-    let mut out = b"RXT8".to_vec();
+    let mut out = b"RXT9".to_vec();
     u64le(&mut out, state.revision);
     let previews: Vec<_> = std::mem::take(&mut state.pending_previews)
         .into_iter()
@@ -327,6 +332,8 @@ mod wire_tests {
                         attributes: 0,
                         width: 1,
                         hyperlink: None,
+                        underline_style: 0,
+                        underline_color: 0,
                     })
                 })
                 .collect(),
@@ -467,7 +474,7 @@ mod wire_tests {
             activity: Arc::default(),
         };
         let full = encode(&mut state, 0);
-        assert_eq!(&full[..4], b"RXT8");
+        assert_eq!(&full[..4], b"RXT9");
         assert_eq!(
             full.windows(b"https://example.com/one".len())
                 .filter(|w| *w == b"https://example.com/one")

@@ -3,7 +3,9 @@ package dev.shulhi.rex
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -173,6 +175,9 @@ internal data class TerminalDrawerAction(
     hazeState: HazeState? = null,
     showProgramResume: Boolean = false,
     programResume: ProgramResumeStatus? = null,
+    transportLabel: String = "",
+    rttMs: Int? = null,
+    reconnectCount: Int = 0,
     paletteItems: List<CommandPaletteItem> = emptyList(),
     recentIds: List<String> = emptyList(),
     onExecuted: (String) -> Unit = {},
@@ -241,7 +246,10 @@ internal data class TerminalDrawerAction(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             status,
                             Modifier.alignByBaseline(),
@@ -259,6 +267,42 @@ internal data class TerminalDrawerAction(
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                             )
+                        }
+                        if (transportLabel.isNotBlank() || rttMs != null) {
+                            val qualityColor = when {
+                                rttMs == null -> colors.onSurfaceVariant
+                                rttMs < 80 -> Color(0xFF4CAF50)
+                                rttMs <= 250 -> Color(0xFFFFC107)
+                                else -> colors.error
+                            }
+                            val qualityText = buildString {
+                                if (transportLabel.isNotBlank()) append(transportLabel)
+                                if (rttMs != null) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("${rttMs}ms")
+                                }
+                                if (reconnectCount > 0) {
+                                    append(" · ↻$reconnectCount")
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(qualityColor, androidx.compose.foundation.shape.CircleShape),
+                                )
+                                Text(
+                                    qualityText,
+                                    style = SettingsType.detail,
+                                    fontFamily = MonoUi,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

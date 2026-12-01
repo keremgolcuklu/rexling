@@ -12,7 +12,18 @@ data class TerminalScroll(val total: Long=0,val offset: Long=0,val visible: Long
     val available: Long get()=(total-visible).coerceAtLeast(0)
     val below: Long get()=(available-offset).coerceAtLeast(0)
 }
-data class TerminalCell(val x: Int, val y: Int, val text: String, val foreground: Int, val background: Int, val attributes: Int, val width: Int, val hyperlink: String?=null)
+data class TerminalCell(
+    val x: Int,
+    val y: Int,
+    val text: String,
+    val foreground: Int,
+    val background: Int,
+    val attributes: Int,
+    val width: Int,
+    val hyperlink: String?=null,
+    val underlineStyle: Int=0,
+    val underlineColor: Int=0,
+)
 class TerminalImage(val id: Long,val generation: Long,val width: Int,val height: Int,internal val bitmap: android.graphics.Bitmap?)
 data class TerminalImagePlacement(val image: TerminalImage,val layer: Int,val z: Int,val col: Int,val row: Int,
     val offsetX: Int,val offsetY: Int,val width: Int,val height: Int,val sourceX: Int,val sourceY: Int,val sourceWidth: Int,val sourceHeight: Int)
@@ -255,6 +266,17 @@ data class TerminalSearchState(
     }
 }
 
+data class TerminalBellEvent(val serial: Long, val session: String, val block: String) {
+    companion object {
+        fun parse(o: JSONObject?): TerminalBellEvent? {
+            if(o==null) return null
+            val serial=o.optLong("serial",0L)
+            if(serial<=0L) return null
+            return TerminalBellEvent(serial,o.optString("session"),o.optString("block"))
+        }
+    }
+}
+
 data class AppState(
     val terminalProgress: Map<String,TerminalProgress> = emptyMap(),
     val programs: Map<String, ProgramIdentity> = emptyMap(),
@@ -273,6 +295,9 @@ data class AppState(
     val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
     val search: TerminalSearchState?=null,
     val terminalNotifications: List<TerminalDesktopNotification> = emptyList(),
+    val terminalBell: TerminalBellEvent?=null,
+    val rttMs: Int?=null,
+    val reconnectCount: Int=0,
     val rexActions: List<RexActionItem> = emptyList(),
     val rexBindings: List<RexKeyBinding> = emptyList(),
     val activePrompt: RexPromptRequest?=null,
@@ -322,6 +347,9 @@ data class AppState(
                 undoClose=root.optJSONObject("undoClose")?.let {UndoTerminalClose(it.getLong("serial"),it.optBoolean("tab"))},
                 search=TerminalSearchState.parse(root.optJSONObject("search")),
                 terminalNotifications=root.optJSONArray("terminalNotifications").objects {TerminalDesktopNotification.parse(it as? JSONObject)}.filterNotNull(),
+                terminalBell=TerminalBellEvent.parse(root.optJSONObject("terminalBell")),
+                rttMs=if(root.has("rttMs") && !root.isNull("rttMs")) root.optInt("rttMs",-1).takeIf {it>=0} else null,
+                reconnectCount=root.optInt("reconnectCount",0).coerceAtLeast(0),
                 rexActions=root.optJSONArray("rexActions").objects {RexActionItem.parse(it as? JSONObject)}.filterNotNull(),
                 rexBindings=root.optJSONArray("rexBindings").objects {RexKeyBinding.parse(it as? JSONObject)}.filterNotNull(),
                 activePrompt=RexPromptRequest.parse(root.optJSONObject("activePrompt")),
