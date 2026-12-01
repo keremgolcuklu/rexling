@@ -166,13 +166,7 @@ internal object TabOverviewLayout {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val p = progress.value
-                    alpha = p
-                    val s = .97f + .03f * p
-                    scaleX = s
-                    scaleY = s
-                },
+                .graphicsLayer { alpha = progress.value },
             color = colors.background,
         ) {
             CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
@@ -182,13 +176,15 @@ internal object TabOverviewLayout {
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .windowInsetsPadding(WindowInsets.navigationBars),
                 ) {
-                    // Top bar: (X) + active icon/title + (...) menu
+                    // Top bar matched pixel-for-pixel to SessionHeader so ( < ) cross-fades cleanly into ( X )
+                    val currentPageSession = hostSessions.getOrNull(pagerState.currentPage)?.session?.label
+                        ?: sessionLabel.ifBlank { activeServer.label }
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .heightIn(min = 44.dp)
+                            .padding(start = 10.dp, end = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Box(
                             Modifier
@@ -202,41 +198,47 @@ internal object TabOverviewLayout {
                         ) {
                             ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), colors.onSurface)
                         }
-                        Box(Modifier.width(34.dp).height(32.dp), contentAlignment = Alignment.Center) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.width(42.dp).height(36.dp), contentAlignment = Alignment.Center) {
                             ProgramStack(activePrograms, activePaneIndex, framed = true, fixedSlot = true)
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Spacer(Modifier.width(8.dp))
+                        Column(
+                            Modifier.weight(1f).padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text(
                                 activeTitle.ifBlank { "Tab overview" },
-                                style = SettingsType.paneTitle,
-                                fontWeight = FontWeight.Bold,
+                                style = SettingsType.paneTitle.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.sp,
+                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                ),
                                 color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                hostSessions.getOrNull(pagerState.currentPage)?.session?.label
-                                    ?: sessionLabel.ifBlank { activeServer.label },
-                                style = SettingsType.detail,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (canCreateTab) {
-                            Box(
-                                Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(glassBg)
-                                    .border(0.5.dp, glassBorder, CircleShape)
-                                    .clickable(role = Role.Button) { dispatch(onNewTab) }
-                                    .semantics { contentDescription = "New tab" },
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                ChromeSymbol(ChromeIcon.ADD, Modifier.size(17.dp), colors.onSurface)
+                                ServerGlyph(activeServer.icon, Modifier.size(12.dp), colors.primary)
+                                Text(
+                                    "${activeServer.label} · $currentPageSession",
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(10.dp), colors.onSurfaceVariant.copy(alpha = 0.7f))
                             }
                         }
+                        Spacer(Modifier.width(8.dp))
                         var moreMenu by remember { mutableStateOf(false) }
                         Box {
                             Box(
@@ -249,7 +251,7 @@ internal object TabOverviewLayout {
                                     .semantics { contentDescription = "Overview options" },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                ChromeSymbol(ChromeIcon.MORE, Modifier.size(17.dp).rotate(90f), colors.onSurface)
+                                ChromeSymbol(ChromeIcon.MORE, Modifier.size(18.dp), colors.onSurface)
                             }
                             DropdownMenu(
                                 expanded = moreMenu,
@@ -276,7 +278,14 @@ internal object TabOverviewLayout {
                     // Horizontal session pager
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val s = .96f + .04f * progress.value
+                                scaleX = s
+                                scaleY = s
+                            },
                         beyondViewportPageCount = 1,
                     ) { page ->
                         val pageTarget = hostSessions.getOrNull(page)
@@ -548,36 +557,19 @@ internal object TabOverviewLayout {
             if (working) {
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.5.dp).background(colors.primary))
             }
-            Row(
-                Modifier.align(Alignment.TopEnd).padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color(palette.background).copy(alpha = 0.82f))
+                    .border(0.5.dp, Color(palette.foreground).copy(alpha = 0.2f), CircleShape)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = "Close tab $title" },
+                contentAlignment = Alignment.Center,
             ) {
-                if (paneCount > 1) {
-                    Text(
-                        paneCount.toString(),
-                        Modifier
-                            .clip(CircleShape)
-                            .background(Color(palette.background).copy(alpha = 0.82f))
-                            .border(0.5.dp, Color(palette.foreground).copy(alpha = 0.2f), CircleShape)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(palette.foreground).copy(alpha = 0.85f),
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color(palette.background).copy(alpha = 0.82f))
-                        .border(0.5.dp, Color(palette.foreground).copy(alpha = 0.2f), CircleShape)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onClose)
-                        .semantics { contentDescription = "Close tab $title" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(11.dp), Color(palette.foreground).copy(alpha = 0.78f))
-                }
+                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(11.dp), Color(palette.foreground).copy(alpha = 0.78f))
             }
         }
         Row(
@@ -585,9 +577,7 @@ internal object TabOverviewLayout {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.width(30.dp).height(24.dp), contentAlignment = Alignment.Center) {
-                ProgramStack(tabPrograms, paneIndex, framed = true, fixedSlot = true)
-            }
+            ProgramStack(tabPrograms, paneIndex, framed = false, fixedSlot = false)
             Text(
                 title,
                 modifier = Modifier.weight(1f),

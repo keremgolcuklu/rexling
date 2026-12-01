@@ -595,7 +595,7 @@ private fun HomeTabRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(34.dp).height(30.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(42.dp).height(32.dp), contentAlignment = Alignment.Center) {
             ProgramStack(programs, paneIndex, framed = true, fixedSlot = true)
         }
         if (working && !title.startsWithBrailleSpinner()) {
