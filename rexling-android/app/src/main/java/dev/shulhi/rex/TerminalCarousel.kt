@@ -177,7 +177,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     view.keyboardPan=keyboardPan.takeIf {center && block.id==liveBlock}
                                     if(view.keyboardPan==null) keyboardPan.followCursor()
                                     view.onDimensions=if(center && block.id==liveBlock) onDimensions else {_,_->}
-                                    val bottomPadding=if(bottomControlsInset>0.dp || (showPaneIndicator && blocks.size>1)) 28 else 6
+                                    val bottomPadding=if(bottomControlsInset>0.dp || (showPaneIndicator && blocks.size>1)) 28 else if(!showPaneIndicator) 44 else 6
                                     view.setTerminalPaddingDp(12,8,bottomPadding+navigationClearance.value.roundToInt())
                                     view.palette=palette;view.textSp=fontSize
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame

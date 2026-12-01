@@ -823,9 +823,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     }
                     if(state.connected || state.phase=="preview" || client.hasScreen) {
                         WorkspaceBottomBar(model,client,state,windows,activeWindowId,displayedSession,
-                            panes=carouselBlocks,activePaneId=chosen,paneAttention=activityBadges.panes,
-                            onSelectPane=::openPane,onSplitPane={split,id->client.createPane(split,id)},
-                            onClosePane={closeTarget=closePaneTarget(it)},
                             sideTabs=tabLayout.side,extendUnderNav=extendUnderNav,changingSession=changingSession,
                             animateWorking=!workspaceBackdrop,tabAttention=activityBadges.tabs,bellWindows=bellWindows,
                             manualUnreadWindows=manualUnreadWindows,onToggleUnread={w->
@@ -838,6 +835,31 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             onCloseTab={closeTarget=closeTabTarget(it)},onPaste=::pasteClipboard,onKeyboard=::toggleKeyboard,
                             actions={tabActions(false)})
                     }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible=(state.connected || state.phase=="preview" || client.hasScreen) &&
+                        !tabLayout.side && model.floatingTabBar && !keyboardVisible && !composerOpen && carouselBlocks.isNotEmpty(),
+                    enter=androidx.compose.animation.fadeIn(),
+                    exit=androidx.compose.animation.fadeOut(),
+                    modifier=Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom=if(model.toolbarWithKeyboardOnly) 8.dp else 56.dp),
+                ) {
+                    FloatingPanePill(
+                        panes=carouselBlocks,
+                        selectedId=chosen,
+                        enabled=state.connected && !state.creating && !changingSession,
+                        programs=state.programs,
+                        titles=state.titles,
+                        workingBlocks=state.workingBlocks,
+                        progress=state.terminalProgress,
+                        unreadPanes=activityBadges.panes,
+                        animateWorking=!workspaceBackdrop,
+                        onSelect=::openPane,
+                        onSplit={split,id->client.createPane(split,id)},
+                        onClose={closeTarget=closePaneTarget(it)},
+                    )
                 }
                 Column(
                     Modifier
@@ -1354,8 +1376,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
 
 @Composable private fun WorkspaceBottomBar(
     model: RexModel,client: RexConnection,state: AppState,windows: List<WindowItem>,activeWindowId: String,session: String,
-    panes: List<BlockItem>,activePaneId: String,paneAttention: Map<String,Int>,
-    onSelectPane: (String)->Unit,onSplitPane: (PaneSplit,String)->Unit,onClosePane: (BlockItem)->Unit,
     sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
     manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
@@ -1371,27 +1391,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     )
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
-        if(!sideTabs && model.floatingTabBar) {
-            if(!keyboardVisible && panes.isNotEmpty()) {
-                // Keep exact height reserved while composer is open so toggling it never resizes the PTY.
-                Box(Modifier.graphicsLayer { alpha=if(composerOpen) 0f else 1f }) {
-                    FloatingPanePill(
-                        panes=panes,
-                        selectedId=activePaneId,
-                        enabled=!composerOpen && state.connected && !state.creating && !changingSession,
-                        programs=state.programs,
-                        titles=state.titles,
-                        workingBlocks=state.workingBlocks,
-                        progress=state.terminalProgress,
-                        unreadPanes=paneAttention,
-                        animateWorking=animateWorking,
-                        onSelect=onSelectPane,
-                        onSplit=onSplitPane,
-                        onClose=onClosePane,
-                    )
-                }
-            }
-        } else if(!sideTabs) {
+        if(!sideTabs && !model.floatingTabBar) {
             TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
                 panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
                 paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
