@@ -77,5 +77,28 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
                 ?.filterNot { it.isISOControl() || Character.getType(it)==Character.FORMAT.toInt() }?.take(40).orEmpty()
             return ProgramIdentity(ProgramKind.TERMINAL, name.ifBlank { "Terminal" },name)
         }
+
+        /**
+         * Enriches a generic Terminal identity when the server's executable list lacked the
+         * program name (e.g. `agy` in inactive pane catalog or activity records) but the title
+         * or block label matches a known non-shell program tile.
+         */
+        fun enrichFromTitle(program: ProgramIdentity, vararg hints: String): ProgramIdentity {
+            if (program.kind != ProgramKind.TERMINAL) return program
+            val currentExe = program.executable.lowercase(Locale.ROOT)
+            if (currentExe.isNotBlank() && currentExe !in shellNames && ProgramCatalog.tile(currentExe) != null) {
+                return program
+            }
+            for (raw in hints) {
+                val clean = raw.trim().trimStart { it in '\u2800'..'\u28FF' || it.isWhitespace() }
+                if (clean.isBlank()) continue
+                val token = clean.substringBefore(' ').substringBefore(':').lowercase(Locale.ROOT)
+                if (token.isBlank() || token in shellNames || token in setOf("shell", "terminal", "placeholder", "minimal")) continue
+                if (ProgramCatalog.tile(token) != null) {
+                    return resolve(listOf(token))
+                }
+            }
+            return program
+        }
     }
 }

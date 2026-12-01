@@ -230,7 +230,8 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
             }
         }
         if(showSwitch) {
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom=34.dp+bottomOverlayInset)
+            val switchBottom = (if (showPaneIndicator) 34.dp else 68.dp) + bottomOverlayInset
+            Column(Modifier.align(Alignment.BottomCenter).padding(bottom=switchBottom)
                 .widthIn(max=(maxWidth-32.dp).coerceIn(80.dp,240.dp))
                 .semantics {contentDescription="Pane switch indicator";stateDescription=blocks[candidate].id},
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {

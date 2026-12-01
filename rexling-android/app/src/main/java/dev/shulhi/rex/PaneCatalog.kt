@@ -72,10 +72,13 @@ internal object PaneCatalog {
             val working = entry.session == state.selectedSession && entry.block in state.workingBlocks
             val indicator = if (working && (status?.state?.priority ?: Int.MAX_VALUE) >= ActivityState.WORKING.priority)
                 ActivityState.WORKING else status?.state
-            val pane = if (status != null) entry.copy(
+            val basePane = if (status != null) entry.copy(
                 program = if (entry.program == ProgramIdentity.Terminal) status.program else entry.program,
                 title = entry.title.ifBlank { status.title },
             ) else entry
+            val pane = basePane.copy(
+                program = ProgramIdentity.enrichFromTitle(basePane.program, basePane.title, basePane.label),
+            )
             PaneCatalogTarget(server, session, pane, indicator)
         }.groupBy { it.session.id }
         return PaneCatalogSource(

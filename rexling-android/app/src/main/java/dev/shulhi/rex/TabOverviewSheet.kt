@@ -53,8 +53,7 @@ import kotlinx.coroutines.flow.drop
 
 internal object TabOverviewLayout {
     internal fun columnsForWidth(widthDp: Dp): Int = when {
-        widthDp >= 860.dp -> 4
-        widthDp >= 520.dp -> 3
+        widthDp >= 960.dp -> 3
         else -> 2
     }
 }

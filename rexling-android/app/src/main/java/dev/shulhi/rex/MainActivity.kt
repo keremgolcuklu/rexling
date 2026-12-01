@@ -946,6 +946,20 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             }
         }
     }
+    LaunchedEffect(currentSessionKey, windows, state.programs, state.titles, state.directories, changingSession, ready) {
+        if (currentSessionKey.isNotBlank() && !changingSession && ready) {
+            val cached = windows.mapIndexed { idx, w ->
+                val pane = client.tabPaneIndex(w)
+                val programs = client.tabPrograms(w)
+                val prog = programs.getOrNull(pane) ?: ProgramIdentity.Terminal
+                val blockId = w.blocks.getOrNull(pane)?.id.orEmpty()
+                val title = prog.tabTitle(w.label, w.blocks.getOrNull(pane)?.label.orEmpty(), idx + 1, state.titles[blockId].orEmpty())
+                val dir = state.directories[blockId].orEmpty()
+                CachedSessionTab(w, programs, pane, title, dir)
+            }
+            model.recordSessionTabs(currentSessionKey, cached)
+        }
+    }
     androidx.compose.animation.AnimatedVisibility(
         visible=homeOpen,
         enter=androidx.compose.animation.fadeIn(),
@@ -970,6 +984,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             activeDirectories=state.directories,
             activeWorkingBlocks=state.workingBlocks,
             tabAttention=activityBadges.tabs,
+            sessionTabCache=model.sessionTabCache,
             activitySources=model.activitySources,
             activityUnreadCount=activityBadges.elsewhere,
             onSelectActiveWindow={windowId->
@@ -1000,6 +1015,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             onRenameSession=model::renameSession,
             onCloseSession=model::closeSession,
             onCloseActiveTab={closeTarget=closeTabTarget(it)},
+            onCloseSessionTab={srv,sessionId,win->model.closeSessionTab(srv.id,sessionId,win)},
+            onCloseSessionPane={srv,sessionId,blockId->model.closeSessionPane(srv.id,sessionId,blockId)},
             onOpenServers={servers=true},
             onOpenSettings={preferencesOpen=true},
             onOpenCommandPalette={menuFocusSearch=true;menu=true},

@@ -65,6 +65,7 @@ internal fun WorkspaceHomeScreen(
     activeDirectories: Map<String, String>,
     activeWorkingBlocks: Set<String>,
     tabAttention: Map<String, Int>,
+    sessionTabCache: Map<String, List<CachedSessionTab>>,
     activitySources: List<ActivitySource>,
     activityUnreadCount: Int,
     onSelectActiveWindow: (String) -> Unit,
@@ -77,6 +78,8 @@ internal fun WorkspaceHomeScreen(
     onRenameSession: (SessionTarget, String) -> Boolean,
     onCloseSession: (SessionTarget) -> Unit,
     onCloseActiveTab: (WindowItem) -> Unit,
+    onCloseSessionTab: (ServerProfile, String, WindowItem) -> Unit,
+    onCloseSessionPane: (ServerProfile, String, String) -> Unit,
     onOpenServers: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCommandPalette: () -> Unit,
@@ -209,7 +212,7 @@ internal fun WorkspaceHomeScreen(
                     }
                     val needsYou = allTargets.filter { it.record.state in listOf(ActivityState.BLOCKED, ActivityState.ERROR) }
                     val workingList = allTargets.filter { it.record.state == ActivityState.WORKING }
-                    val doneList = allTargets.filter { it.record.state == ActivityState.DONE }
+                    val doneList = allTargets.filter { it.record.state == ActivityState.DONE || it.record.state == ActivityState.IDLE }
                     val sections = listOf(
                         Triple("needs-you", "Needs you", needsYou),
                         Triple("working", "Working", workingList),
@@ -543,26 +546,43 @@ internal fun WorkspaceHomeScreen(
                                                     }
                                                 }
                                             } else {
-                                                val sessionPanes = catalogBySession[server.id]?.get(target.session.id).orEmpty().let { list ->
-                                                    if (query.isBlank() || target.session.label.contains(query, ignoreCase = true) || server.label.contains(query, ignoreCase = true)) {
-                                                        list
-                                                    } else {
-                                                        list.filter { PaneCatalog.matches(it, query) }
+                                                val allSessionPanes = catalogBySession[server.id]?.get(target.session.id).orEmpty()
+                                                val panesByBlock = allSessionPanes.associateBy { it.pane.block }
+                                                val cachedTabs = sessionTabCache[sessionKey]
+                                                    .orEmpty()
+                                                    .takeIf { tabs ->
+                                                        tabs.isNotEmpty() &&
+                                                            (target.detail == null || target.detail.tabs > 0) &&
+                                                            (allSessionPanes.isEmpty() || tabs.any { t -> t.window.blocks.any { it.id in panesByBlock } })
                                                     }
-                                                }
-                                                if (sessionPanes.isNotEmpty()) {
-                                                    sessionPanes.forEachIndexed { i, paneTarget ->
+                                                    ?.filter { tab ->
+                                                        if (query.isBlank() || target.session.label.contains(query, ignoreCase = true) || server.label.contains(query, ignoreCase = true)) {
+                                                            true
+                                                        } else {
+                                                            tab.title.contains(query, ignoreCase = true) || tab.directory.contains(query, ignoreCase = true)
+                                                        }
+                                                    }
+                                                if (!cachedTabs.isNullOrEmpty()) {
+                                                    cachedTabs.forEachIndexed { i, tab ->
+                                                        val blockPanes = tab.window.blocks.mapNotNull { panesByBlock[it.id] }
+                                                        val tabWorking = blockPanes.any { it.activity == ActivityState.WORKING }
+                                                        val tabUnread = blockPanes.any { it.activity != null && it.activity != ActivityState.WORKING && it.activity != ActivityState.IDLE }
+                                                        val targetPane = tab.window.blocks.getOrNull(tab.paneIndex)?.let { panesByBlock[it.id] } ?: blockPanes.firstOrNull()
                                                         HomeTabRow(
-                                                            programs = listOf(paneTarget.pane.program),
-                                                            paneIndex = 0,
-                                                            title = paneTarget.title.ifBlank { paneTarget.pane.program.title },
-                                                            directory = paneTarget.pane.directory,
+                                                            programs = tab.programs,
+                                                            paneIndex = tab.paneIndex,
+                                                            title = tab.title,
+                                                            directory = tab.directory,
                                                             selected = false,
-                                                            working = paneTarget.activity == ActivityState.WORKING,
-                                                            unread = paneTarget.activity != null && paneTarget.activity != ActivityState.WORKING,
-                                                            onClick = { onSelectCatalogPane(paneTarget) },
+                                                            working = tabWorking,
+                                                            unread = tabUnread,
+                                                            onClick = {
+                                                                if (targetPane != null) onSelectCatalogPane(targetPane)
+                                                                else onSelectSession(target.key)
+                                                            },
+                                                            onClose = { onCloseSessionTab(server, target.session.id, tab.window) },
                                                         )
-                                                        if (i < sessionPanes.lastIndex) {
+                                                        if (i < cachedTabs.lastIndex) {
                                                             HorizontalDivider(
                                                                 modifier = Modifier.padding(start = 60.dp, end = 16.dp),
                                                                 thickness = 0.5.dp,
@@ -571,19 +591,51 @@ internal fun WorkspaceHomeScreen(
                                                         }
                                                     }
                                                 } else {
-                                                    val subtitle = target.detail?.let { d ->
-                                                        "${d.tabs} tab${if (d.tabs == 1) "" else "s"} · ${d.panes} pane${if (d.panes == 1) "" else "s"}"
-                                                    }.orEmpty()
-                                                    HomeTabRow(
-                                                        programs = listOf(ProgramIdentity.Terminal),
-                                                        paneIndex = 0,
-                                                        title = target.session.label,
-                                                        directory = subtitle,
-                                                        selected = isActiveSession,
-                                                        working = false,
-                                                        unread = false,
-                                                        onClick = { onSelectSession(target.key) },
-                                                    )
+                                                    val sessionPanes = allSessionPanes.let { list ->
+                                                        if (query.isBlank() || target.session.label.contains(query, ignoreCase = true) || server.label.contains(query, ignoreCase = true)) {
+                                                            list
+                                                        } else {
+                                                            list.filter { PaneCatalog.matches(it, query) }
+                                                        }
+                                                    }
+                                                    if (sessionPanes.isNotEmpty()) {
+                                                        sessionPanes.forEachIndexed { i, paneTarget ->
+                                                            HomeTabRow(
+                                                                programs = listOf(paneTarget.pane.program),
+                                                                paneIndex = 0,
+                                                                title = paneTarget.title.ifBlank { paneTarget.pane.program.title },
+                                                                directory = paneTarget.pane.directory,
+                                                                selected = false,
+                                                                working = paneTarget.activity == ActivityState.WORKING,
+                                                                unread = paneTarget.activity != null && paneTarget.activity != ActivityState.WORKING && paneTarget.activity != ActivityState.IDLE,
+                                                                onClick = { onSelectCatalogPane(paneTarget) },
+                                                                onClose = { onCloseSessionPane(server, target.session.id, paneTarget.pane.block) },
+                                                                closeLabel = "Close tab",
+                                                            )
+                                                            if (i < sessionPanes.lastIndex) {
+                                                                HorizontalDivider(
+                                                                    modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+                                                                    thickness = 0.5.dp,
+                                                                    color = dividerColor,
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        val subtitle = target.detail?.let { d ->
+                                                            "${d.tabs} tab${if (d.tabs == 1) "" else "s"} · ${d.panes} pane${if (d.panes == 1) "" else "s"}"
+                                                        }.orEmpty()
+                                                        HomeTabRow(
+                                                            programs = listOf(ProgramIdentity.Terminal),
+                                                            paneIndex = 0,
+                                                            title = target.session.label,
+                                                            directory = subtitle,
+                                                            selected = isActiveSession,
+                                                            working = false,
+                                                            unread = false,
+                                                            onClick = { onSelectSession(target.key) },
+                                                            onLongPress = { sessionMenu = true },
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -784,6 +836,8 @@ private fun HomeTabRow(
     unread: Boolean,
     onClick: () -> Unit,
     onClose: (() -> Unit)? = null,
+    closeLabel: String = "Close tab",
+    onLongPress: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val showDir = directory.isNotBlank() && !title.contains(directory, ignoreCase = true)
@@ -806,8 +860,16 @@ private fun HomeTabRow(
                 .fillMaxWidth()
                 .combinedClickable(
                     role = Role.Button,
-                    onLongClickLabel = if (onClose != null) "Tab options" else null,
-                    onLongClick = if (onClose != null) ({ rowMenu = true }) else null,
+                    onLongClickLabel = when {
+                        onLongPress != null -> "Session options"
+                        onClose != null -> "Tab options"
+                        else -> null
+                    },
+                    onLongClick = when {
+                        onLongPress != null -> onLongPress
+                        onClose != null -> ({ rowMenu = true })
+                        else -> null
+                    },
                     onClick = onClick,
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -857,7 +919,7 @@ private fun HomeTabRow(
                 containerColor = colors.surface,
                 tonalElevation = 0.dp,
             ) {
-                TerminalMenuItem("Close tab", ChromeIcon.DELETE, enabled = true) {
+                TerminalMenuItem(closeLabel, ChromeIcon.DELETE, enabled = true) {
                     rowMenu = false
                     onClose()
                 }
@@ -873,6 +935,9 @@ private fun HomeActivityRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val record = target.record
+    val program = remember(record.program, record.title, record.blockLabel) {
+        ProgramIdentity.enrichFromTitle(record.program, record.title, record.blockLabel)
+    }
     val working = record.state == ActivityState.WORKING
     val age = remember(record.timestamp, working) { formatRelativeAge(record.timestamp, working) }
 
@@ -884,8 +949,8 @@ private fun HomeActivityRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            ProgramIcon(record.program, Modifier.size(30.dp))
+        Box(Modifier.width(40.dp).height(32.dp), contentAlignment = Alignment.Center) {
+            ProgramStack(listOf(program), 0, framed = true, fixedSlot = false)
         }
         Column(
             Modifier.weight(1f),

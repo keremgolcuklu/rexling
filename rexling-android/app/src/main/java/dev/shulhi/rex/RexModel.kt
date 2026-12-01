@@ -21,6 +21,14 @@ internal const val HIDE_KEYBOARD_AFTER_SENDING = "keyboard_hide_after_sending"
 internal const val KEYBOARD_ENTER_SUBMITS = "keyboard_enter_submits"
 internal const val SEPARATE_SEND_AND_NEWLINE = "keyboard_separate_send_and_newline"
 
+internal data class CachedSessionTab(
+    val window: WindowItem,
+    val programs: List<ProgramIdentity>,
+    val paneIndex: Int,
+    val title: String,
+    val directory: String,
+)
+
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String="rex") : AndroidViewModel(application) {
     internal var activityVisible by mutableStateOf(false)
         private set
@@ -323,6 +331,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     internal var paneCatalogSources by mutableStateOf<List<PaneCatalogSource>>(emptyList())
         private set
+    internal var sessionTabCache by mutableStateOf<Map<String,List<CachedSessionTab>>>(emptyMap())
+        private set
+    internal fun recordSessionTabs(sessionKey: String,tabs: List<CachedSessionTab>) {
+        if(sessionKey.isBlank()) return
+        if(sessionTabCache[sessionKey]==tabs) return
+        sessionTabCache = if(tabs.isEmpty()) sessionTabCache - sessionKey else sessionTabCache + (sessionKey to tabs)
+    }
     private var paneCatalogVisible=false
     internal var lastSessionKey by mutableStateOf(preferences.getString("last_global_session","").orEmpty())
         private set
@@ -471,6 +486,18 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if(connections[target.server.id]?.closeSession(target.session.id)!=true) {
             closingSessionKey="";sessionActionError="Wait for the server to finish its current operation, then try again."
         }
+    }
+    internal fun closeSessionTab(serverId: String,sessionId: String,window: WindowItem) {
+        val key=sessionKey(serverId,sessionId)
+        connections[serverId]?.closeTab(sessionId,window.id,window.blocks.map {it.id})
+        val cached=sessionTabCache[key]
+        if(cached!=null) {
+            val remaining=cached.filterNot {it.window.id==window.id}
+            sessionTabCache = if(remaining.isEmpty()) sessionTabCache - key else sessionTabCache + (key to remaining)
+        }
+    }
+    internal fun closeSessionPane(serverId: String,sessionId: String,blockId: String) {
+        connections[serverId]?.closePane(sessionId,blockId)
     }
     internal fun jumpLastSession() {
         if(sessionTargets.any {it.key==lastSessionKey}) selectSessionTarget(lastSessionKey)
