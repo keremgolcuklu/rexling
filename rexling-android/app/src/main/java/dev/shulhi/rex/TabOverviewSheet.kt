@@ -73,6 +73,7 @@ internal object TabOverviewLayout {
     currentSessionKey: String,
     sessionLabel: String,
     activeTitle: String,
+    activeWorking: Boolean,
     activePrograms: List<ProgramIdentity>,
     activePaneIndex: Int,
     windows: List<WindowItem>,
@@ -205,22 +206,34 @@ internal object TabOverviewLayout {
                             ProgramStack(activePrograms, activePaneIndex, framed = true, fixedSlot = true)
                         }
                         Spacer(Modifier.width(8.dp))
+                        val titleHeight = with(LocalDensity.current) { SettingsType.paneTitle.lineHeight.toDp() }
+                        val sessionHeight = maxOf(17.dp, with(LocalDensity.current) { 14.sp.toDp() })
                         Column(
                             Modifier.weight(1f).padding(vertical = 4.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(
-                                activeTitle.ifBlank { "Tab overview" },
-                                style = SettingsType.paneTitle.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.sp,
-                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                             Row(
+                                Modifier.fillMaxWidth().height(titleHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (activeWorking && !activeTitle.startsWithBrailleSpinner()) {
+                                    BrailleWorkingSpinner(colors.onSurface.copy(alpha = 0.85f), fontSize = 14.sp)
+                                }
+                                Text(
+                                    activeTitle.ifBlank { "Tab overview" },
+                                    style = SettingsType.paneTitle.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.sp,
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().height(sessionHeight),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {

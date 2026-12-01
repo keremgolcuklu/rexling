@@ -1299,6 +1299,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         currentSessionKey=currentSessionKey,
         sessionLabel=sessionLabel.orEmpty(),
         activeTitle=paneTitle,
+        activeWorking=chosen in state.workingBlocks,
         activePrograms=blocks.map {state.programs[it.id] ?: ProgramIdentity.Loading},
         activePaneIndex=blocks.indexOfFirst {it.id==chosen}.coerceAtLeast(0),
         windows=windows,
