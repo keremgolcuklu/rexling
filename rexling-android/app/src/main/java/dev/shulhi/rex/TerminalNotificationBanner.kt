@@ -139,3 +139,70 @@ internal fun TerminalNotificationBanner(
         }
     }
 }
+
+/** macOS/iOS-style floating frosted-glass pill for undoing a closed tab or pane. */
+@Composable
+internal fun UndoCloseBanner(
+    close: UndoTerminalClose?,
+    onUndo: (Long) -> Unit,
+    onDismiss: (Long) -> Unit,
+    hazeState: HazeState? = null,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = close != null,
+        modifier = modifier,
+        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+    ) {
+        val item = close ?: return@AnimatedVisibility
+        val colors = MaterialTheme.colorScheme
+        val dark = colors.surface.luminance() <= .5f
+        val shape = RoundedCornerShape(999.dp)
+        val borderColor = colors.onSurface.copy(alpha = if (dark) .18f else .12f)
+        Row(
+            Modifier
+                .widthIn(min = 190.dp, max = 340.dp)
+                .shadow(12.dp, shape, clip = false)
+                .clip(shape)
+                .drawerFrost(hazeState, shape)
+                .border(1.dp, borderColor, shape)
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                if (item.tab) "Tab closed" else "Pane closed",
+                style = SettingsType.row,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.primary.copy(alpha = if (dark) .24f else .14f))
+                    .clickable(role = Role.Button, onClick = { onUndo(item.serial) })
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    "Undo",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                )
+            }
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = { onDismiss(item.serial) })
+                    .semantics { contentDescription = "Dismiss Undo" },
+                contentAlignment = Alignment.Center,
+            ) {
+                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(14.dp), colors.onSurfaceVariant)
+            }
+        }
+    }
+}

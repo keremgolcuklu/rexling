@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
@@ -407,7 +408,18 @@ internal enum class CompactHeaderMode(val label: String) {
         Column(Modifier.weight(1f).padding(top=4.dp,bottom=4.dp,start=if(expanded) 9.dp else 0.dp).then(if(expanded) Modifier else Modifier.combinedClickable(role=Role.Button,
             onClickLabel="Open session drawer",onLongClick=onLast,onClick=onSessions)),verticalArrangement=Arrangement.Center) {
             if(!expanded) {
-                Text(paneTitle,style=headingStyle,maxLines=1,
+                val showDir=directory.isNotBlank() && !paneTitle.contains(directory,ignoreCase=true)
+                val headerText=if(showDir) androidx.compose.ui.text.buildAnnotatedString {
+                    append(paneTitle)
+                    append("  ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(
+                        color=scheme.onSurfaceVariant.copy(alpha=0.78f),
+                        fontWeight=FontWeight.Normal,
+                    ))
+                    append(directory)
+                    pop()
+                } else androidx.compose.ui.text.AnnotatedString(paneTitle)
+                Text(headerText,style=headingStyle,maxLines=1,
                     overflow=TextOverflow.Ellipsis,modifier=Modifier.fillMaxWidth().height(titleHeight).layout {measurable,constraints->
                         // Fallback/emoji metrics must not move the ordinary title text.
                         val text=measurable.measure(constraints.copy(minHeight=0,maxHeight=Constraints.Infinity))
@@ -528,24 +540,47 @@ private val workingPhase by lazy {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun TerminalTabs(windows: List<WindowItem>,selectedId: String,enabled: Boolean,
-    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
-    val newTab=if(currentTabWidth().first!=TabWidthClass.NARROW) onNewTab else null
-    val markerHeight=3.dp
-    val markerBottom=5.dp
-    val markerSpace=markerHeight+markerBottom
+    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),floatingPill: Boolean=false,onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
+    val newTab=if(floatingPill || currentTabWidth().first!=TabWidthClass.NARROW) onNewTab else null
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.surface.luminance()<=.5f
+    val markerHeight=if(floatingPill) 2.5.dp else 3.dp
+    val markerBottom=if(floatingPill) 2.dp else 5.dp
+    val markerSpace=if(floatingPill) 0.dp else markerHeight+markerBottom
+    val pillBg=colors.surfaceContainerHigh.copy(alpha=if(dark) 0.82f else 0.92f)
+    val pillBorder=colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f)
     val newTabButton: @Composable ()->Unit = {
         newTab?.let {onClick->
-            Box(Modifier.fillMaxHeight().padding(bottom=markerHeight),contentAlignment=Alignment.Center) {
-                ChromeButton(ChromeIcon.ADD,"New tab",enabled=enabled,onClick=onClick)
+            if(floatingPill) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(pillBg)
+                        .border(0.75.dp,pillBorder,androidx.compose.foundation.shape.CircleShape)
+                        .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+                        .semantics {contentDescription="New tab"},
+                    contentAlignment=Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.ADD,Modifier.size(16.dp),if(enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                }
+            } else {
+                Box(Modifier.fillMaxHeight().padding(bottom=markerHeight),contentAlignment=Alignment.Center) {
+                    ChromeButton(ChromeIcon.ADD,"New tab",enabled=enabled,onClick=onClick)
+                }
             }
         }
     }
     val divider=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.65f)
-    val strip=Modifier.fillMaxWidth().height(45.dp).drawWithContent {
-        drawContent()
-        val stroke=.5.dp.toPx()
-        drawLine(divider,Offset(0f,stroke/2),Offset(size.width,stroke/2),strokeWidth=stroke)
-    }.padding(start=11.dp,end=6.dp)
+    val strip=if(floatingPill) {
+        Modifier.fillMaxWidth().height(48.dp).padding(horizontal=10.dp,vertical=4.dp)
+    } else {
+        Modifier.fillMaxWidth().height(45.dp).drawWithContent {
+            drawContent()
+            val stroke=.5.dp.toPx()
+            drawLine(divider,Offset(0f,stroke/2),Offset(size.width,stroke/2),strokeWidth=stroke)
+        }.padding(start=11.dp,end=6.dp)
+    }
     var revealed by remember(reorderKey) {mutableStateOf(false)}
     LaunchedEffect(reorderKey,contentReady) {if(contentReady) revealed=true}
     if(!contentReady && !revealed) {
@@ -601,9 +636,18 @@ private val workingPhase by lazy {
             if(velocity!=0f) {list.scrollBy(velocity*speed*dt);drag.cross(velocity,list)}
         }
     }
-    Row(strip,verticalAlignment=Alignment.CenterVertically) {
-        newTabButton()
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+    Row(strip,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(floatingPill) 8.dp else 0.dp)) {
+        if(!floatingPill) newTabButton()
+        val capsuleModifier=if(floatingPill) {
+            Modifier.weight(1f).fillMaxHeight()
+                .clip(RoundedCornerShape(999.dp))
+                .background(pillBg)
+                .border(0.75.dp,pillBorder,RoundedCornerShape(999.dp))
+                .padding(horizontal=4.dp,vertical=3.dp)
+        } else {
+            Modifier.weight(1f).fillMaxHeight()
+        }
+        BoxWithConstraints(capsuleModifier) {
             val density=LocalDensity.current.density
             val widths=remember(maxWidth,contentWidths,index,density) {tabWidths(maxWidth.value,contentWidths,index,density)}
             LaunchedEffect(selectedId,reorderKey,index,widths,maxWidth) {
@@ -658,13 +702,20 @@ private val workingPhase by lazy {
                     Box(Modifier.animateItem(fadeInSpec=null,fadeOutSpec=null,placementSpec=if(drag.id==w.id) null else androidx.compose.animation.core.spring())
                         .zIndex(if(drag.id==w.id) 1f else 0f)
                         .graphicsLayer {translationX=drag.translation(w.id,list)*sign}) {
-                    Column(Modifier.height(45.dp).width(width)
+                    val tabHeight=if(floatingPill) 34.dp else 45.dp
+                    val tabBg=when {
+                        drag.id==w.id && drag.moved -> MaterialTheme.colorScheme.surfaceVariant
+                        floatingPill && active -> colors.onSurface.copy(alpha=if(dark) 0.16f else 0.10f)
+                        else -> Color.Transparent
+                    }
+                    Column(Modifier.height(tabHeight).width(width)
+                        .then(if(floatingPill) Modifier.clip(RoundedCornerShape(999.dp)) else Modifier.clipToBounds())
                         .drawWithContent {
                             drawContent()
-                            if(active) {
-                                val end=5.dp.toPx()
+                            if(active && (!floatingPill || progress!=null || breathe)) {
+                                val end=if(floatingPill) 10.dp.toPx() else 5.dp.toPx()
                                 // A label makes the slot's invisible leading padding asymmetric.
-                                val start=end+if(showTitle) iconInset.toPx() else 0f
+                                val start=end+if(showTitle && !floatingPill) iconInset.toPx() else 0f
                                 val bar=Size((size.width-start-end).coerceAtLeast(0f),markerHeight.toPx())
                                 val origin=Offset(if(layoutDirection==LayoutDirection.Ltr) start else end,
                                     size.height-bar.height-markerBottom.toPx())
@@ -672,8 +723,7 @@ private val workingPhase by lazy {
                                 drawTabMarker(indicatorColor,origin,bar,progress?.percent,brightness)
                             }
                         }
-                        .clipToBounds()
-                        .background(if(drag.id==w.id && drag.moved) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                        .background(tabBg)
                         .semantics(mergeDescendants=true) {contentDescription="Tab $title, ${program.label}"+(progress?.let {", ${it.description}"} ?: if(busy) ", working" else "")}
                         .semantics {
                             selected=active
@@ -721,6 +771,7 @@ private val workingPhase by lazy {
                 }
             }
         }
+        if(floatingPill) newTabButton()
         actions()
     }
 }

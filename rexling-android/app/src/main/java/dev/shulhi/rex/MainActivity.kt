@@ -24,6 +24,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -545,7 +547,21 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 alwaysCompact=compactHeaderMode==CompactHeaderMode.ALWAYS,
                 onHeaderHeightSaved={headerHeightSaved[0]=it},headerHaze=headerHaze.takeIf {captureHeaderBackdrop},onHeaderOverlap={headerOverlap[0]=it},
                 iconSlotWidth=headerIconSlot,topCutout=topCutout,modifier=Modifier.zIndex(1f),menu={
-                    ChromeButton(ChromeIcon.MORE,"Terminal menu") {menuFocusSearch=false;menu=true}
+                    val colors=MaterialTheme.colorScheme
+                    val dark=colors.surface.luminance()<=.5f
+                    Box(
+                        Modifier
+                            .padding(end=6.dp)
+                            .size(36.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
+                            .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),androidx.compose.foundation.shape.CircleShape)
+                            .clickable(role=androidx.compose.ui.semantics.Role.Button) {menuFocusSearch=false;menu=true}
+                            .semantics {contentDescription="Terminal menu"},
+                        contentAlignment=Alignment.Center,
+                    ) {
+                        ChromeSymbol(ChromeIcon.MORE,Modifier.size(18.dp),colors.onSurface)
+                    }
                 })
             Box(Modifier.weight(1f).fillMaxWidth()
                 .then(if(keyboardHeader) Modifier.underWorkspaceHeader(currentHeaderOverlap) else Modifier)
@@ -727,18 +743,14 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 }
                 model.images.state?.let {status->ImageUploadOverlay(status,model.images::retry,model.images::cancel,
                     modifier=Modifier.align(Alignment.BottomEnd).padding(horizontal=16.dp).padding(bottom=if(state.connected) if(floating.isNotEmpty()) 152.dp else 112.dp else 16.dp),retryable=model.images.retryable,hazeState=terminalHaze)}
-                state.undoClose?.takeIf {ready && !paneObscured && it.serial!=dismissedUndo}?.let {close->
-                    Snackbar(
-                        modifier=Modifier.align(Alignment.BottomCenter).widthIn(max=380.dp).padding(horizontal=12.dp)
-                            .padding(bottom=if(tabLayout.side) 62.dp else 110.dp),
-                        action={TextButton(onClick={client.undoClose(close.serial)},
-                            colors=ButtonDefaults.textButtonColors(contentColor=SnackbarDefaults.actionColor)) {Text("Undo")}},
-                        dismissAction={IconButton(onClick={dismissedUndo=close.serial},
-                            modifier=Modifier.semantics {contentDescription="Dismiss Undo"}) {
-                            ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),LocalContentColor.current)
-                        }},
-                    ) {Text(if(close.tab) "Tab closed" else "Pane closed")}
-                }
+                UndoCloseBanner(
+                    close=state.undoClose?.takeIf {ready && !paneObscured && it.serial!=dismissedUndo},
+                    onUndo={client.undoClose(it)},
+                    onDismiss={dismissedUndo=it},
+                    hazeState=terminalHaze,
+                    modifier=Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp)
+                        .padding(bottom=if(tabLayout.side) 66.dp else 112.dp),
+                )
                 val visibleNotification=activeTerminalNotification?.takeIf {!paneObscured}
                 val canOpenNotification=visibleNotification!=null && visibleNotification.session.isNotBlank() &&
                     (visibleNotification.session!=displayedSession || (visibleNotification.block.isNotBlank() && visibleNotification.block!=chosen))
@@ -1014,6 +1026,11 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         immersiveStatusBar=model.immersiveStatusBar,onImmersiveStatusBar=model::changeImmersiveStatusBar,
         terminalBellMode=model.terminalBellMode,onTerminalBellMode=model::changeTerminalBellMode,
         terminalBellSound=model.terminalBellSound,onTerminalBellSound=model::changeTerminalBellSound,
+        floatingTabBar=model.floatingTabBar,onFloatingTabBar=model::changeFloatingTabBar,
+        appearanceLabel=when(model.appearance) {Appearance.SYSTEM->"Auto";Appearance.LIGHT->"Light";Appearance.DARK->"Dark"},
+        themeName=model.theme(palette.dark).name,
+        serverCount=model.servers.size,
+        versionLabel=BuildConfig.VERSION_NAME,
         tabLayouts=model.tabLayouts,tabWidth=tabWidth,onTabLayout=model::changeTabLayout,
         paneLayouts=model.paneLayouts,paneOrientation=paneOrientation,onPaneLayout=model::changePaneLayout,
         codexTitleAttention=model.experimentalCodexAttention,onCodexTitleAttention=model::changeCodexAttention,
@@ -1147,7 +1164,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
             paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
             onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
-            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,paneProgress={window->
+            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,floatingPill=model.floatingTabBar,paneProgress={window->
                 state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
                     ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
             },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->

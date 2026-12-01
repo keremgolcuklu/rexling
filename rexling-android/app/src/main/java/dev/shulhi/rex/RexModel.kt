@@ -267,6 +267,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var terminalBellSound by mutableStateOf(preferences.getBoolean("terminal_bell_sound",false))
         private set
     internal fun changeTerminalBellSound(value: Boolean) {terminalBellSound=value;preferences.edit {putBoolean("terminal_bell_sound",value)}}
+    internal var floatingTabBar by mutableStateOf(preferences.getBoolean("floating_tab_bar",true))
+        private set
+    internal fun changeFloatingTabBar(value: Boolean) {floatingTabBar=value;preferences.edit {putBoolean("floating_tab_bar",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))
