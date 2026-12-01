@@ -178,6 +178,7 @@ internal data class TerminalDrawerAction(
     transportLabel: String = "",
     rttMs: Int? = null,
     reconnectCount: Int = 0,
+    onDiagnostics: (() -> Unit)? = null,
     paletteItems: List<CommandPaletteItem> = emptyList(),
     recentIds: List<String> = emptyList(),
     onExecuted: (String) -> Unit = {},
@@ -286,6 +287,10 @@ internal data class TerminalDrawerAction(
                                 }
                             }
                             Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .then(if (onDiagnostics != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onDiagnostics() } else Modifier)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {

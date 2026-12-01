@@ -324,10 +324,17 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var bellWindows by remember(model.activeServerId,displayedSession) {
         mutableStateOf<Set<String>>(emptySet())
     }
+    var manualUnreadWindows by remember(model.activeServerId,displayedSession) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var composerOpen by remember(model.activeServerId,displayedSession) {mutableStateOf(false)}
+    var composerDraft by remember(model.activeServerId,displayedSession,chosen) {mutableStateOf("")}
+    var diagnosticsOpen by remember {mutableStateOf(false)}
     val bellHaptic=androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(window?.id) {
         val currentWin=window?.id
         if(currentWin!=null && currentWin in bellWindows) bellWindows=bellWindows-currentWin
+        if(currentWin!=null && currentWin in manualUnreadWindows) manualUnreadWindows=manualUnreadWindows-currentWin
     }
     LaunchedEffect(state.terminalBell,model.terminalBellMode,model.terminalBellSound) {
         val bell=state.terminalBell ?: return@LaunchedEffect
@@ -736,7 +743,26 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     if(state.connected || state.phase=="preview" || client.hasScreen) {
                         WorkspaceBottomBar(model,client,state,windows,activeWindowId,displayedSession,
                             tabLayout.side,extendUnderNav,changingSession,!workspaceBackdrop,activityBadges.tabs,bellWindows,
+                            manualUnreadWindows,{w->
+                                manualUnreadWindows=if(w.id in manualUnreadWindows) manualUnreadWindows-w.id else manualUnreadWindows+w.id
+                            },
                             controlled,ready,keyboardVisible,keyTarget,toolbarHeight,
+                            paneTitle=paneTitle,
+                            composerOpen=composerOpen,
+                            composerDraft=composerDraft,
+                            onComposerDraft={composerDraft=it},
+                            onToggleComposer={composerOpen=!composerOpen},
+                            onSendComposed={text->
+                                if(!controlled) client.takeControl(showKeyboard=false)
+                                client.paste(text)
+                                client.type("\r")
+                                composerDraft=""
+                                composerOpen=false
+                                if(model.hideKeyboardAfterSending && keyboardVisible) toggleKeyboard()
+                            },
+                            onAttachImage=::chooseImage,
+                            onAttachFile=::chooseFile,
+                            onCommandPalette={menuFocusSearch=true;menu=true},
                             onCloseTab={closeTarget=closeTabTarget(it)},onPaste=::pasteClipboard,onKeyboard=::toggleKeyboard,
                             actions={tabActions(false)})
                     }
@@ -840,6 +866,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         if(custom.sendEnter) client.type("\r")
                     })
                 }
+                add(CommandPaletteItem("action:composer","Prompt composer","Compose multi-line message with dictation",CommandCategory.ACTIONS,ChromeIcon.EDIT,listOf("message","compose","dictate","prompt"),enabled=state.connected) {composerOpen=true})
+                add(CommandPaletteItem("action:diagnostics","Network diagnostics","Inspect host latency, transport, and reconnects",CommandCategory.ACTIONS,ChromeIcon.SERVER,listOf("latency","rtt","ping","tailscale","network"),enabled=model.servers.isNotEmpty()) {diagnosticsOpen=true})
                 add(CommandPaletteItem("action:find","Find in terminal","Search scrollback output",CommandCategory.ACTIONS,ChromeIcon.SEARCH,listOf("search","grep","scrollback","text"),shortcut="Ctrl+Shift+F",enabled=client.hasScreen) {terminalSearchOpen=true})
                 add(CommandPaletteItem("action:image","Insert photo…","Upload image from gallery",CommandCategory.ACTIONS,ChromeIcon.IMAGE,listOf("upload","picture","screenshot"),enabled=canAttach,run=::chooseImage))
                 add(CommandPaletteItem("action:file","Insert file…","Upload any file to active pane",CommandCategory.ACTIONS,ChromeIcon.FILE,listOf("upload","attach"),enabled=canAttach,run=::chooseFile))
@@ -997,6 +1025,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             },
             rttMs=if(state.connected) state.rttMs else null,
             reconnectCount=if(state.connected) state.reconnectCount else 0,
+            onDiagnostics={menu=false;menuFocusSearch=false;diagnosticsOpen=true},
             onPreferences={preferencesOpen=true},
             onClosePane=chosenBlock?.takeIf {ready}?.let {block-> {closeTarget=closePaneTarget(block)} },
             onDismiss={menu=false;menuFocusSearch=false},
@@ -1014,6 +1043,17 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     NetworkPrompts()
     if(sshKeysSettings) SshKeysSheet(onClose={sshKeysSettings=false},hazeState=workspaceHaze)
     if(networkSettings) NetworkSheet(model.activeServer,state.connected,hazeState=workspaceHaze) {networkSettings=false}
+    if(diagnosticsOpen) {
+        val rows=model.hostDiagnostics()
+        NetworkDiagnosticsDialog(
+            activeHost=rows.firstOrNull {it.active},
+            hosts=rows,
+            networkAvailable=model.networkAvailable,
+            onSelectHost={model.connectServer(it)},
+            onDismiss={diagnosticsOpen=false},
+            hazeState=workspaceHaze,
+        )
+    }
     if(preferencesOpen) PreferencesSheet({preferencesOpen=false;appearance=true},{preferencesOpen=false;fontPicker=true},{preferencesOpen=false;alerts=true},{preferencesOpen=false;about=true},
         onNetwork={preferencesOpen=false;networkSettings=true},onSshKeys={preferencesOpen=false;sshKeysSettings=true},onClose={preferencesOpen=false},shortcutGesture=model.shortcutGesture,onShortcutGesture=model::changeShortcutGesture,
         onNeovim={preferencesOpen=false;neovimSettings=true},arrowJoystickEnabled=model.arrowJoystickEnabled,onArrowJoystick=model::changeArrowJoystick,
@@ -1147,7 +1187,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
 @Composable private fun WorkspaceBottomBar(
     model: RexModel,client: RexConnection,state: AppState,windows: List<WindowItem>,activeWindowId: String,session: String,
     sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
+    manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
+    paneTitle: String,composerOpen: Boolean,composerDraft: String,onComposerDraft: (String)->Unit,onToggleComposer: ()->Unit,
+    onSendComposed: (String)->Unit,onAttachImage: ()->Unit,onAttachFile: ()->Unit,onCommandPalette: ()->Unit,
     onCloseTab: (WindowItem)->Unit,onPaste: ()->Boolean,onKeyboard: ()->Unit,actions: @Composable ()->Unit,
 ) {
     val navigation=WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -1159,12 +1202,27 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     )
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
         .then(if(extendUnderNav || toolbarCoversNavigation) Modifier else Modifier.windowInsetsPadding(navigation))) {
+        PromptComposer(
+            visible=composerOpen && state.connected,
+            paneTitle=paneTitle,
+            text=composerDraft,
+            onTextChange=onComposerDraft,
+            canAttach=controlled && model.images.state==null,
+            enabled=ready,
+            onAttachImage=onAttachImage,
+            onAttachFile=onAttachFile,
+            onPaste={onPaste()},
+            onSend=onSendComposed,
+            onClose=onToggleComposer,
+        )
         if(!sideTabs) TerminalTabs(windows,activeWindowId,state.connected && !state.creating && !changingSession,client::selectWindow,
             panePrograms=client::tabPrograms,selectedPane=client::tabPaneIndex,
             paneTitle={window,pane->state.titles[window.blocks.getOrNull(pane)?.id].orEmpty()},
             paneWorking={window->window.blocks.any {it.id in state.workingBlocks}},
             onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
-            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,floatingPill=model.floatingTabBar,paneProgress={window->
+            tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,
+            manualUnreadWindows=manualUnreadWindows,onToggleUnread=onToggleUnread,
+            floatingPill=model.floatingTabBar,paneProgress={window->
                 state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
                     ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}
             },contentReady=client.hasScreen && !state.creating && !changingSession && windows.isNotEmpty() && windows.all {window->
@@ -1190,6 +1248,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         val encoded=combo.encodeTerminalInput()
                         if(encoded.isNotEmpty()) client.type(encoded)
                     },
+                    onCommandPalette=onCommandPalette,
+                    composerOpen=composerOpen,
+                    onToggleComposer=onToggleComposer,
                     onKeyboard=onKeyboard.takeUnless {sideTabs})
             }
         }

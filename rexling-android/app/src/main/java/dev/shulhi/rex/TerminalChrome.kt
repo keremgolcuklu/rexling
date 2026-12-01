@@ -540,7 +540,7 @@ private val workingPhase by lazy {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun TerminalTabs(windows: List<WindowItem>,selectedId: String,enabled: Boolean,
-    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),floatingPill: Boolean=false,onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
+    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),manualUnreadWindows: Set<String> = emptySet(),onToggleUnread: ((WindowItem)->Unit)?=null,floatingPill: Boolean=false,onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
     val newTab=if(floatingPill || currentTabWidth().first!=TabWidthClass.NARROW) onNewTab else null
     val colors=MaterialTheme.colorScheme
     val dark=colors.surface.luminance()<=.5f
@@ -741,7 +741,7 @@ private val workingPhase by lazy {
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp,Alignment.CenterHorizontally)) {
                             Box(Modifier.semantics {testTag="Tab program icon ${w.id}"}) {
                                 ProgramStack(programs,pane,fixedSlot=true)
-                                if(unread>0) {
+                                if(unread>0 || w.id in manualUnreadWindows) {
                                     Box(Modifier.offset(x=32.dp-iconInset,y=(-.5).dp).size(8.dp)
                                         .border(1.5.dp,MaterialTheme.colorScheme.background,androidx.compose.foundation.shape.CircleShape)
                                         .background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape)
@@ -765,6 +765,10 @@ private val workingPhase by lazy {
                     androidx.compose.material3.DropdownMenu(menuId==w.id,{menuId=null},containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
                         TerminalMenuItem(leftLabel,ChromeIcon.LEFT,enabled=enabled && windowIndex>0,onClick={menuId=null;moveBy(-1)})
                         TerminalMenuItem(rightLabel,ChromeIcon.RIGHT,enabled=enabled && windowIndex<windows.lastIndex,onClick={menuId=null;moveBy(1)})
+                        if(onToggleUnread!=null) {
+                            val marked=w.id in manualUnreadWindows
+                            TerminalMenuItem(if(marked) "Mark as read" else "Mark as unread",ChromeIcon.EYE,enabled=enabled,onClick={menuId=null;onToggleUnread(w)})
+                        }
                         TerminalMenuItem("Close tab",ChromeIcon.CLOSE,enabled=enabled,onClick={menuId=null;onClose(w)})
                     }
                     }
@@ -824,42 +828,109 @@ internal val activityButtonDiameter=41.dp
 
 @Composable internal fun KeyboardBar(controlled: Boolean,enabled: Boolean,control: Boolean,alt: Boolean,shift: Boolean,
     keyboardVisible: Boolean,onControl: ()->Unit,onAlt: ()->Unit,onShift: ()->Unit,onShiftPress: ()->Unit,onShiftRelease: (Boolean)->Unit,onKey: (String)->Unit,readable: Boolean=enabled,onControlShortcut: (String)->Unit={},inputKey: String="",shortcutGesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,arrowJoystickEnabled: Boolean=true,onPaste: (() ->Unit)?=null,onPrompt: ((Int)->Unit)?=null,toolbarKeys: List<ToolbarEntry> = ToolbarLayout.defaults,controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,showTopDivider: Boolean=true,
-    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onPinnedCombo: (ToolbarEntry.PinnedCombo)->Unit={},onKeyboard: (() ->Unit)?) {
+    enterAction: ToolbarEnterAction=ToolbarEnterAction.ENTER,onEnter: (ToolbarEnterAction)->Unit={onKey("enter")},cmd: Boolean=false,onCmd: ()->Unit={},onPinnedCommand: (ToolbarEntry.PinnedCommand)->Unit={},onPinnedCombo: (ToolbarEntry.PinnedCombo)->Unit={},
+    onCommandPalette: (() -> Unit)?=null,composerOpen: Boolean=false,onToggleComposer: (() -> Unit)?=null,
+    onKeyboard: (() ->Unit)?) {
     val toolbar=ToolbarLayout.normalize(toolbarKeys)
     var expanded by remember {mutableStateOf(false)}
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.surface.luminance()<=.5f
+    val capsuleBg=colors.surfaceContainerHigh.copy(alpha=if(dark) 0.84f else 0.92f)
+    val capsuleBorder=colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f)
+    val capsuleShape=RoundedCornerShape(999.dp)
     // The extra-key trigger lives just before Esc, outside the initial viewport.
-    val scrollNeeded=toolbar.size>7
+    val scrollNeeded=toolbar.size>6
     val keyScroll=rememberScrollState(initial=if(scrollNeeded) 0 else Int.MAX_VALUE)
     LaunchedEffect(keyboardVisible) {if(!keyboardVisible) {expanded=false;if(!scrollNeeded) keyScroll.scrollTo(keyScroll.maxValue)}}
     LaunchedEffect(expanded,toolbar) {if(!expanded && !scrollNeeded) keyScroll.scrollTo(keyScroll.maxValue)}
     Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.fillMaxWidth().height(1.dp).then(if(showTopDivider)
-            Modifier.background(MaterialTheme.colorScheme.outline.copy(alpha=.4f)) else Modifier))
-        Row(Modifier.fillMaxWidth().height(45.dp).padding(horizontal=8.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-            if(toolbar.isEmpty()) Box(Modifier.weight(1f).fillMaxHeight(),contentAlignment=Alignment.CenterStart) {
+        if(showTopDivider) {
+            Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.outline.copy(alpha=.2f)))
+        }
+        // Rex iOS 3-capsule Liquid Glass keyboard bar: [⌘ 📝]  [ Esc ^ ⌥ ⇧ ... ]  [ ⌨ ]
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).padding(horizontal=8.dp,vertical=4.dp),
+            horizontalArrangement=Arrangement.spacedBy(6.dp),
+            verticalAlignment=Alignment.CenterVertically,
+        ) {
+            if(onCommandPalette!=null || onToggleComposer!=null) {
+                Row(
+                    Modifier
+                        .fillMaxHeight()
+                        .clip(capsuleShape)
+                        .background(capsuleBg)
+                        .border(0.75.dp,capsuleBorder,capsuleShape)
+                        .padding(horizontal=4.dp,vertical=3.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(2.dp),
+                ) {
+                    if(onCommandPalette!=null) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .clickable(role=Role.Button,onClick=onCommandPalette)
+                                .semantics {contentDescription="Command palette"},
+                            contentAlignment=Alignment.Center,
+                        ) {
+                            ChromeSymbol(ChromeIcon.CMD,Modifier.size(18.dp),colors.onSurface)
+                        }
+                    }
+                    if(onToggleComposer!=null) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if(composerOpen) colors.primary.copy(alpha=if(dark) 0.28f else 0.16f) else Color.Transparent)
+                                .clickable(enabled=enabled,role=Role.Button,onClick=onToggleComposer)
+                                .semantics {contentDescription=if(composerOpen) "Close prompt composer" else "Open prompt composer";selected=composerOpen},
+                            contentAlignment=Alignment.Center,
+                        ) {
+                            ChromeSymbol(
+                                ChromeIcon.EDIT,
+                                Modifier.size(17.dp),
+                                if(composerOpen) colors.primary else colors.onSurface.copy(alpha=if(readable) 1f else .38f),
+                            )
+                        }
+                    }
+                }
+            }
+            if(toolbar.isEmpty()) Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .clip(capsuleShape).background(capsuleBg).border(0.75.dp,capsuleBorder,capsuleShape)
+                    .padding(horizontal=6.dp),
+                contentAlignment=Alignment.CenterStart,
+            ) {
                 ChromeButton(ChromeIcon.CHEVRON,if(expanded) "Hide extra keys" else "Show extra keys",enabled) {expanded=!expanded}
-            } else BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            } else BoxWithConstraints(
+                Modifier.weight(1f).fillMaxHeight()
+                    .clip(capsuleShape)
+                    .background(capsuleBg)
+                    .border(0.75.dp,capsuleBorder,capsuleShape)
+                    .padding(horizontal=4.dp,vertical=3.dp),
+            ) {
                 val visibleWidth=maxWidth
-                val baseSlotCount=toolbar.size.coerceIn(1,7)
-                val keyWidth=((visibleWidth-4.dp*(baseSlotCount-1).coerceAtLeast(0))/baseSlotCount).coerceAtLeast(44.dp)
+                val baseSlotCount=toolbar.size.coerceIn(1,6)
+                val keyWidth=((visibleWidth-3.dp*(baseSlotCount-1).coerceAtLeast(0))/baseSlotCount).coerceAtLeast(38.dp)
                 Row(Modifier.fillMaxSize().systemGestureExclusion().horizontalScroll(keyScroll)
-                    .semantics {contentDescription="Terminal keys"},horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.width(keyWidth).fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .semantics {contentDescription="Terminal keys"},horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.width(keyWidth).fillMaxHeight().clip(capsuleShape)
+                        .background(if(expanded) colors.primary.copy(alpha=if(dark) 0.25f else 0.15f) else Color.Transparent)
                         .semantics {contentDescription=if(expanded) "Hide extra keys" else "Show extra keys";stateDescription=if(expanded) "Expanded" else "Collapsed"}
                         .clickable(enabled=enabled,role=Role.Button) {expanded=!expanded},contentAlignment=Alignment.Center) {
-                        ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(16.dp).graphicsLayer {rotationZ=if(expanded) 180f else 0f})
+                        ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(15.dp).graphicsLayer {rotationZ=if(expanded) 180f else 0f},if(expanded) colors.primary else colors.onSurface)
                     }
-                    // When <=7 keys fit, keep exact viewport width so pixel rounding never clips Esc.
-                    // When >7 keys are pinned, allow smooth horizontal scrolling across all keys.
+                    // When <=6 keys fit, keep exact viewport width so pixel rounding never clips Esc.
+                    // When >6 keys are pinned, allow smooth horizontal scrolling across all keys.
                     val groupModifier=if(scrollNeeded) Modifier.fillMaxHeight() else Modifier.width(visibleWidth).fillMaxHeight()
-                    Row(groupModifier,horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Row(groupModifier,horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
                         toolbar.forEach {entry->key(entry.id) {
                             val itemMod=if(scrollNeeded) {
-                                val minW=if(entry is ToolbarEntry.Builtin && entry.icon!=null) keyWidth else maxOf(keyWidth,56.dp)
+                                val minW=if(entry is ToolbarEntry.Builtin && entry.icon!=null) keyWidth else maxOf(keyWidth,48.dp)
                                 Modifier.widthIn(min=minW)
                             } else Modifier.weight(1f)
                             when(entry) {
-                                is ToolbarEntry.PinnedShortcut -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod.padding(horizontal=0.dp),readable=readable) {
+                                is ToolbarEntry.PinnedShortcut -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod,readable=readable) {
                                     onControlShortcut(entry.keys)
                                 }
                                 is ToolbarEntry.PinnedCommand -> DockKey(entry.label,controlled,description=entry.label,modifier=itemMod,readable=readable) {
@@ -895,7 +966,19 @@ internal val activityButtonDiameter=41.dp
                     }
                 }
             }
-            if(onKeyboard!=null) TerminalKeyboardButton(controlled,enabled,keyboardVisible,readable,inputKey,onPaste,onKeyboard)
+            if(onKeyboard!=null) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .clip(capsuleShape)
+                        .background(capsuleBg)
+                        .border(0.75.dp,capsuleBorder,capsuleShape)
+                        .padding(horizontal=2.dp),
+                    contentAlignment=Alignment.Center,
+                ) {
+                    TerminalKeyboardButton(controlled,enabled,keyboardVisible,readable,inputKey,onPaste,onKeyboard)
+                }
+            }
         }
         if(expanded) {
             val extra=listOf((1..6).map {"F$it" to "f$it"},(7..12).map {"F$it" to "f$it"},
@@ -908,13 +991,13 @@ internal val activityButtonDiameter=41.dp
 }
 
 @Composable private fun DockKey(label: String,enabled: Boolean,active: Boolean=false,description: String=label,modifier: Modifier=Modifier.width(if(label=="ctrl") 47.dp else 40.dp),icon: ChromeIcon?=null,readable: Boolean=enabled,repeat: Boolean=false,inputKey: String="",onClick: ()->Unit) {
-    Box(modifier.fillMaxHeight().clip(RoundedCornerShape(11.dp))
-        .background(if(active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+    Box(modifier.fillMaxHeight().clip(RoundedCornerShape(999.dp))
+        .background(if(active) MaterialTheme.colorScheme.primary else Color.Transparent)
         .semantics(mergeDescendants=true) {contentDescription=description;selected=active}
         .then(if(repeat) Modifier.repeatKey(enabled,inputKey,onKey=onClick) else Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)),contentAlignment=Alignment.Center) {
         val color=(if(active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f)
-        if(icon!=null) ChromeSymbol(icon,Modifier.size(20.dp),color)
-        else Text(label,Modifier.padding(horizontal=6.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,color=color,letterSpacing=0.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(icon!=null) ChromeSymbol(icon,Modifier.size(19.dp),color)
+        else Text(label,Modifier.padding(horizontal=5.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,color=color,letterSpacing=0.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 
@@ -923,8 +1006,8 @@ internal val activityButtonDiameter=41.dp
     onToggle: ()->Unit,onPress: ()->Unit,onRelease: (Boolean)->Unit,readable: Boolean=enabled) {
     val press by rememberUpdatedState(onPress)
     val release by rememberUpdatedState(onRelease)
-    Box(modifier.fillMaxHeight().clip(RoundedCornerShape(11.dp))
-        .background(if(active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+    Box(modifier.fillMaxHeight().clip(RoundedCornerShape(999.dp))
+        .background(if(active) MaterialTheme.colorScheme.primary else Color.Transparent)
         .semantics {
             contentDescription="Shift";selected=active;role=Role.Button
             stateDescription=if(active) "On" else "Off"

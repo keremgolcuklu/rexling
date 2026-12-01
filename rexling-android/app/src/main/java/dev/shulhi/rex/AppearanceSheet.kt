@@ -5,10 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,8 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -31,9 +37,12 @@ import kotlin.math.roundToInt
 @Composable internal fun AppearanceSheet(appearance: Appearance,themes: List<AppTheme>,light: AppTheme,dark: AppTheme,
     onAppearance: (Appearance)->Unit,onTheme: (String)->Unit,hazeState: dev.chrisbanes.haze.HazeState?=null,onClose: ()->Unit) {
     var editing by remember {mutableStateOf<Boolean?>(null)}
-    BackHandler(editing!=null) {editing=null}
+    var query by rememberSaveable {mutableStateOf("")}
+    BackHandler(editing!=null) {editing=null;query=""}
     SettingsDrawer(if(editing==null) "Appearance" else if(editing==true) "Dark theme" else "Light theme",
-        "Close appearance",onClose,hazeState,onBack=if(editing!=null) ({editing=null}) else null) {
+        "Close appearance",onClose,hazeState,onBack=if(editing!=null) ({editing=null;query=""}) else null) {
+        val colors=MaterialTheme.colorScheme
+        val isDarkUi=colors.surface.luminance()<=.5f
         Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(bottom=12.dp)) {
             if(editing==null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -41,34 +50,148 @@ import kotlin.math.roundToInt
                         label={Text(when(mode){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"})})}
                 }
                 for((label,preset) in listOf("Light theme" to light,"Dark theme" to dark)) {
-                    Row(Modifier.fillMaxWidth().clickable {editing=preset.terminal.dark}.padding(horizontal=16.dp,vertical=12.dp),
+                    Row(Modifier.fillMaxWidth().clickable {editing=preset.terminal.dark;query=""}.padding(horizontal=16.dp,vertical=12.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         ThemeSwatch(preset)
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                             Text(label,style=SettingsType.row)
-                            Text(preset.name,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(preset.name,style=SettingsType.detail,color=colors.onSurfaceVariant)
                         }
-                        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(16.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(16.dp),colors.onSurfaceVariant)
                     }
                 }
             } else {
                 val selected=if(editing==true) dark else light
-                val options=remember(themes,editing) {themes.filter {it.terminal.dark==editing}}
-                LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false),contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                val trimmed=query.trim()
+                val options=remember(themes,editing,trimmed) {
+                    themes.filter {it.terminal.dark==editing && (trimmed.isEmpty() || it.name.contains(trimmed,true))}
+                }
+                LazyVerticalGrid(
+                    columns=GridCells.Fixed(2),
+                    modifier=Modifier.fillMaxWidth().weight(1f,fill=false),
+                    contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp),
+                ) {
                     items(options,key={it.id}) {theme->
                         val active=theme.id==selected.id
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f))
-                            .then(if(active) Modifier.border(1.dp,MaterialTheme.colorScheme.primary,RoundedCornerShape(12.dp)) else Modifier)
-                            .semantics(mergeDescendants=true) {contentDescription="Theme ${theme.name}";this.selected=active;role=Role.RadioButton}
-                            .clickable {onTheme(theme.id);editing=null}.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            ThemeSwatch(theme)
-                            Text(theme.name,Modifier.weight(1f),fontSize=13.sp,fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal)
-                            if(active) ChromeSymbol(ChromeIcon.CHECK,Modifier.size(18.dp),MaterialTheme.colorScheme.primary)
+                        ThemeGridCard(theme,active) {onTheme(theme.id);editing=null;query=""}
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal=16.dp,vertical=6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.onSurface.copy(alpha=if(isDarkUi) 0.10f else 0.06f))
+                        .border(0.5.dp,colors.onSurface.copy(alpha=if(isDarkUi) 0.14f else 0.10f),RoundedCornerShape(999.dp))
+                        .padding(horizontal=14.dp,vertical=9.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                ) {
+                    ChromeSymbol(ChromeIcon.SEARCH,Modifier.size(15.dp),colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart) {
+                        if(query.isEmpty()) Text("Search themes",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                        BasicTextField(
+                            value=query,
+                            onValueChange={query=it},
+                            singleLine=true,
+                            textStyle=SettingsType.detail.copy(color=colors.onSurface),
+                            cursorBrush=SolidColor(colors.primary),
+                            modifier=Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if(query.isNotEmpty()) {
+                        Box(
+                            Modifier.size(20.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=0.14f))
+                                .clickable(role=Role.Button) {query=""},
+                            contentAlignment=Alignment.Center,
+                        ) {
+                            ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(11.dp),colors.onSurface)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable private fun ThemeGridCard(theme: AppTheme,active: Boolean,onClick: ()->Unit) {
+    val palette=theme.terminal
+    val colors=MaterialTheme.colorScheme
+    val shape=RoundedCornerShape(16.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants=true) {contentDescription="Theme ${theme.name}";selected=active;role=Role.RadioButton}
+            .clickable(onClick=onClick),
+        verticalArrangement=Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(82.dp)
+                .clip(shape)
+                .background(Color(palette.background))
+                .border(
+                    width=if(active) 2.dp else 1.dp,
+                    color=if(active) colors.primary else Color(palette.foreground).copy(alpha=.18f),
+                    shape=shape,
+                )
+                .padding(11.dp),
+        ) {
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.SpaceBetween) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Aa",
+                        fontFamily=MonoUi,
+                        fontSize=19.sp,
+                        fontWeight=FontWeight.Bold,
+                        color=Color(palette.foreground),
+                    )
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth(0.75f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(palette.ansi[4])))
+                        Box(Modifier.fillMaxWidth(0.50f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(palette.foreground).copy(alpha=0.35f)))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    for(i in listOf(1,2,3,4,5,6)) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(palette.ansi[i])),
+                        )
+                    }
+                }
+            }
+            if(active) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary),
+                    contentAlignment=Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.CHECK,Modifier.size(12.dp),colors.onPrimary)
+                }
+            }
+        }
+        Text(
+            theme.name,
+            Modifier.padding(horizontal=4.dp),
+            fontSize=12.sp,
+            fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal,
+            color=if(active) colors.primary else colors.onSurface,
+            maxLines=1,
+            overflow=TextOverflow.Ellipsis,
+        )
     }
 }
 

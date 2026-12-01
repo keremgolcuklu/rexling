@@ -67,6 +67,22 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun markAllActivitySeen() {
         activitySources.filter {it.connected}.forEach {source->connections[source.server.id]?.markActivitySeen(source.items)};updateActivity()
     }
+    internal fun hostDiagnostics(): List<HostDiagnosticRow> = servers.map { server ->
+        val s = connections[server.id]?.state?.value
+        val transport = when {
+            NetworkSettings.route(server.endpoint) == ServerNetworkRoute.BUILTIN -> "Tailscale"
+            server.endpoint.startsWith("ssh://", ignoreCase = true) -> "SSH"
+            else -> "HTTPS"
+        }
+        HostDiagnosticRow(
+            server = server,
+            phase = s?.phase ?: "disconnected",
+            transport = transport,
+            rttMs = if (s?.connected == true) s.rttMs else null,
+            reconnectCount = if (s?.connected == true) s.reconnectCount else 0,
+            active = server.id == activeServerId,
+        )
+    }
     internal fun openActivity(target: ActivityTarget) {
         val profile=servers.firstOrNull {it.id==target.server.id && it.endpoint==target.server.endpoint} ?: return
         val source=activitySources.firstOrNull {it.server.id==profile.id && it.connected} ?: return
