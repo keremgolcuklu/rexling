@@ -34,6 +34,26 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
             Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC),
             Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC),
         )
+        TerminalFontFamily.GEIST_MONO -> {
+            if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
+            else {
+                val reg = context.resources.getFont(R.font.geist_mono_regular)
+                val bold = context.resources.getFont(R.font.geist_mono_bold)
+                listOf(reg, bold, Typeface.create(reg, Typeface.ITALIC), Typeface.create(bold, Typeface.BOLD_ITALIC))
+            }
+        }
+        TerminalFontFamily.FIRA_CODE -> {
+            if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
+            else {
+                val reg = context.resources.getFont(R.font.fira_code_regular)
+                val bold = context.resources.getFont(R.font.fira_code_bold)
+                listOf(reg, bold, Typeface.create(reg, Typeface.ITALIC), Typeface.create(bold, Typeface.BOLD_ITALIC))
+            }
+        }
+        TerminalFontFamily.ROBOTO_MONO -> {
+            if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
+            else listOf(R.font.roboto_mono_regular, R.font.roboto_mono_bold, R.font.roboto_mono_italic, R.font.roboto_mono_bold_italic).map(context.resources::getFont)
+        }
         TerminalFontFamily.JETBRAINS_MONO -> {
             if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
             else listOf(R.font.jetbrains_mono_regular, R.font.jetbrains_mono_bold, R.font.jetbrains_mono_italic, R.font.jetbrains_mono_bold_italic).map(context.resources::getFont)
@@ -70,16 +90,46 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
         private val cache = HashMap<TerminalFontFamily, List<Typeface>>()
         fun faces(resources: Resources, fontFamily: TerminalFontFamily): List<Typeface> = synchronized(this) {
             cache.getOrPut(fontFamily) {
-                val ids = when (fontFamily) {
-                    TerminalFontFamily.JETBRAINS_MONO -> listOf(R.font.jetbrains_mono_regular, R.font.jetbrains_mono_bold, R.font.jetbrains_mono_italic, R.font.jetbrains_mono_bold_italic)
-                    else -> listOf(R.font.jetbrains_nerd_regular, R.font.jetbrains_nerd_bold, R.font.jetbrains_nerd_italic, R.font.jetbrains_nerd_bold_italic)
+                fun style(index: Int) = FontStyle(if (index and 1 != 0) 700 else 400, if (index and 2 != 0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
+                val primary = when (fontFamily) {
+                    TerminalFontFamily.GEIST_MONO -> FontFamily.Builder(
+                        Font.Builder(resources, R.font.geist_mono_regular).setWeight(400).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build(),
+                    ).addFont(
+                        Font.Builder(resources, R.font.geist_mono_bold).setWeight(700).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build(),
+                    ).build()
+                    TerminalFontFamily.FIRA_CODE -> FontFamily.Builder(
+                        Font.Builder(resources, R.font.fira_code_regular).setWeight(400).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build(),
+                    ).addFont(
+                        Font.Builder(resources, R.font.fira_code_bold).setWeight(700).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build(),
+                    ).build()
+                    TerminalFontFamily.ROBOTO_MONO -> {
+                        val ids = listOf(R.font.roboto_mono_regular, R.font.roboto_mono_bold, R.font.roboto_mono_italic, R.font.roboto_mono_bold_italic)
+                        val b = FontFamily.Builder(Font.Builder(resources, ids[0]).setWeight(400).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build())
+                        for (i in 1..3) b.addFont(Font.Builder(resources, ids[i]).setWeight(style(i).weight).setSlant(style(i).slant).build())
+                        b.build()
+                    }
+                    TerminalFontFamily.JETBRAINS_MONO -> {
+                        val ids = listOf(R.font.jetbrains_mono_regular, R.font.jetbrains_mono_bold, R.font.jetbrains_mono_italic, R.font.jetbrains_mono_bold_italic)
+                        val b = FontFamily.Builder(Font.Builder(resources, ids[0]).setWeight(400).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build())
+                        for (i in 1..3) b.addFont(Font.Builder(resources, ids[i]).setWeight(style(i).weight).setSlant(style(i).slant).build())
+                        b.build()
+                    }
+                    else -> {
+                        val ids = listOf(R.font.jetbrains_nerd_regular, R.font.jetbrains_nerd_bold, R.font.jetbrains_nerd_italic, R.font.jetbrains_nerd_bold_italic)
+                        val b = FontFamily.Builder(Font.Builder(resources, ids[0]).setWeight(400).setSlant(FontStyle.FONT_SLANT_UPRIGHT).build())
+                        for (i in 1..3) b.addFont(Font.Builder(resources, ids[i]).setWeight(style(i).weight).setSlant(style(i).slant).build())
+                        b.build()
+                    }
                 }
-                fun style(index: Int)=FontStyle(if(index and 1!=0) 700 else 400,if(index and 2!=0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
-                fun font(index: Int)=Font.Builder(resources,ids[index]).setWeight(if(index and 1!=0) 700 else 400).setSlant(style(index).slant).build()
-                val builder=FontFamily.Builder(font(0));for(index in 1..3) builder.addFont(font(index))
-                val primary=builder.build()
-                val symbols=FontFamily.Builder(Font.Builder(resources,R.font.noto_sans_symbols2).build()).build()
-                List(4) {index->Typeface.CustomFallbackBuilder(primary).addCustomFallback(symbols).setSystemFallback("monospace").setStyle(style(index)).build()}
+                val nerdFallback = if (fontFamily != TerminalFontFamily.JETBRAINS_NERD) {
+                    FontFamily.Builder(Font.Builder(resources, R.font.jetbrains_nerd_regular).build()).build()
+                } else null
+                val symbols = FontFamily.Builder(Font.Builder(resources, R.font.noto_sans_symbols2).build()).build()
+                List(4) { index ->
+                    val chain = Typeface.CustomFallbackBuilder(primary)
+                    if (nerdFallback != null) chain.addCustomFallback(nerdFallback)
+                    chain.addCustomFallback(symbols).setSystemFallback("monospace").setStyle(style(index)).build()
+                }
             }
         }
     }

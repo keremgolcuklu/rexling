@@ -109,10 +109,13 @@ internal enum class TerminalCursorShader(val key: String, val label: String) {
     }
 }
 
-internal enum class TerminalFontFamily(val key: String, val label: String) {
-    JETBRAINS_NERD("jetbrains_nerd", "JetBrains Nerd"),
-    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono"),
-    SYSTEM_MONO("system_mono", "System Mono");
+internal enum class TerminalFontFamily(val key: String, val label: String, val shortLabel: String) {
+    JETBRAINS_NERD("jetbrains_nerd", "JetBrains Nerd", "JB Nerd"),
+    GEIST_MONO("geist_mono", "Geist Mono", "Geist Mono"),
+    FIRA_CODE("fira_code", "Fira Code", "Fira Code"),
+    ROBOTO_MONO("roboto_mono", "Roboto Mono", "Roboto Mono"),
+    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono", "JB Mono"),
+    SYSTEM_MONO("system_mono", "System Mono", "System");
 
     fun next(): TerminalFontFamily = entries[(ordinal + 1) % entries.size]
 

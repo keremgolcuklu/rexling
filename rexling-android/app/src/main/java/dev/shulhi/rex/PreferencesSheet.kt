@@ -529,19 +529,46 @@ private fun <T> RexSegmentRow(
 
                     SettingsPage.TERMINAL -> {
                         RexSettingsSection("Typography & Layout") {
-                            RexSegmentRow(
-                                title="Terminal font",
-                                options=TerminalFontFamily.entries,
-                                selected=terminalFontFamily,
-                                label={
-                                    when(it) {
-                                        TerminalFontFamily.JETBRAINS_NERD -> "JB Nerd"
-                                        TerminalFontFamily.JETBRAINS_MONO -> "JB Mono"
-                                        TerminalFontFamily.SYSTEM_MONO -> "System"
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),
+                                verticalArrangement=Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("Terminal font",style=SettingsType.row,color=colors.onSurface)
+                                val fontRows=listOf(
+                                    listOf(TerminalFontFamily.JETBRAINS_NERD,TerminalFontFamily.GEIST_MONO,TerminalFontFamily.FIRA_CODE),
+                                    listOf(TerminalFontFamily.ROBOTO_MONO,TerminalFontFamily.JETBRAINS_MONO,TerminalFontFamily.SYSTEM_MONO),
+                                )
+                                fontRows.forEach {rowItems->
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                        rowItems.forEach {fontOption->
+                                            val selected=fontOption==terminalFontFamily
+                                            val pillShape=RoundedCornerShape(11.dp)
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .clip(pillShape)
+                                                    .background(if(selected) colors.primaryContainer else colors.onSurface.copy(alpha=if(dark) 0.08f else 0.05f))
+                                                    .border(
+                                                        width=if(selected) 1.dp else 0.5.dp,
+                                                        color=if(selected) colors.primary.copy(alpha=0.55f) else colors.outlineVariant.copy(alpha=0.35f),
+                                                        shape=pillShape,
+                                                    )
+                                                    .selectable(selected=selected,role=Role.RadioButton,onClick={onTerminalFontFamily(fontOption)})
+                                                    .padding(vertical=9.dp),
+                                                contentAlignment=Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    fontOption.shortLabel,
+                                                    style=SettingsType.detail,
+                                                    fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color=if(selected) colors.onPrimaryContainer else colors.onSurface,
+                                                    maxLines=1,
+                                                )
+                                            }
+                                        }
                                     }
-                                },
-                                onSelect=onTerminalFontFamily,
-                            )
+                                }
+                            }
                             RexSettingsInsetDivider()
                             RexToggleRow(
                                 title="Font ligatures",
@@ -561,6 +588,15 @@ private fun <T> RexSegmentRow(
                             val previewFont=when(terminalFontFamily) {
                                 TerminalFontFamily.JETBRAINS_NERD -> androidx.compose.ui.text.font.FontFamily(
                                     androidx.compose.ui.text.font.Font(R.font.jetbrains_nerd_regular),
+                                )
+                                TerminalFontFamily.GEIST_MONO -> androidx.compose.ui.text.font.FontFamily(
+                                    androidx.compose.ui.text.font.Font(R.font.geist_mono_regular),
+                                )
+                                TerminalFontFamily.FIRA_CODE -> androidx.compose.ui.text.font.FontFamily(
+                                    androidx.compose.ui.text.font.Font(R.font.fira_code_regular),
+                                )
+                                TerminalFontFamily.ROBOTO_MONO -> androidx.compose.ui.text.font.FontFamily(
+                                    androidx.compose.ui.text.font.Font(R.font.roboto_mono_regular),
                                 )
                                 TerminalFontFamily.JETBRAINS_MONO -> androidx.compose.ui.text.font.FontFamily(
                                     androidx.compose.ui.text.font.Font(R.font.jetbrains_mono_regular),
