@@ -76,12 +76,12 @@ internal class TerminalCursorTrail {
             return
         }
 
-        // If a trail is already in flight, chain from its current interpolated tail
-        // so rapid typing or arrow-key holds produce a continuous fluid ribbon.
+        // If a trail is already in flight, gently advance its tail instead of snapping
+        // so rapid character-by-character typing builds a visible, fluid multi-char ribbon.
         if (active) {
             val p = ((nowMs - startMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
             if (p < 1f) {
-                val tailT = easeOutCubic(p)
+                val tailT = (p * 0.45f).coerceIn(0f, 0.75f)
                 lerpRect(fromRect, toRect, tailT, tailRect)
                 fromRect.set(tailRect)
             } else {
@@ -122,28 +122,41 @@ internal class TerminalCursorTrail {
         }
 
         val tailEase = when (shader) {
-            TerminalCursorShader.WARP -> easeOutExpo(rawT)
-            TerminalCursorShader.TAPERED -> easeOutQuart(rawT)
+            TerminalCursorShader.WARP -> easeOutCubic(rawT)
+            TerminalCursorShader.TAPERED -> easeOutQuad(rawT)
             TerminalCursorShader.SWEEP -> easeInOutCubic(rawT)
-            else -> easeOutCubic(rawT)
+            else -> easeOutQuad(rawT)
         }
         val headEase = when (shader) {
-            TerminalCursorShader.WARP -> easeOutExpo((rawT * 2.2f).coerceAtMost(1f))
-            TerminalCursorShader.SWEEP -> easeOutCubic((rawT * 1.8f).coerceAtMost(1f))
+            TerminalCursorShader.WARP -> easeOutCubic((rawT * 2.0f).coerceAtMost(1f))
+            TerminalCursorShader.SWEEP -> easeOutQuad((rawT * 1.7f).coerceAtMost(1f))
             else -> 1f
         }
 
         lerpRect(fromRect, toRect, tailEase, tailRect)
         lerpRect(fromRect, toRect, headEase, headRect)
 
+        // Ensure bar/underline cursors still project a rich, visible trail body
+        val minSpan = 3.5f * density
+        if (tailRect.width() < minSpan) {
+            val cx = tailRect.centerX()
+            tailRect.left = cx - minSpan * 0.5f
+            tailRect.right = cx + minSpan * 0.5f
+        }
+        if (tailRect.height() < minSpan) {
+            val cy = tailRect.centerY()
+            tailRect.top = cy - minSpan * 0.5f
+            tailRect.bottom = cy + minSpan * 0.5f
+        }
+
         // Taper tail rect toward its center for Comet / Blaze / Tapered / Rainbow
         val taperScale = when (shader) {
-            TerminalCursorShader.TAPERED -> 0.08f
-            TerminalCursorShader.COMET -> 0.30f
-            TerminalCursorShader.BLAZE -> 0.36f
-            TerminalCursorShader.RAINBOW -> 0.55f
-            TerminalCursorShader.SWEEP -> 0.85f
-            TerminalCursorShader.WARP -> 0.92f
+            TerminalCursorShader.TAPERED -> 0.14f
+            TerminalCursorShader.COMET -> 0.42f
+            TerminalCursorShader.BLAZE -> 0.48f
+            TerminalCursorShader.RAINBOW -> 0.65f
+            TerminalCursorShader.SWEEP -> 0.88f
+            TerminalCursorShader.WARP -> 0.94f
             TerminalCursorShader.OFF -> 1f
         }
         if (taperScale < 1f) {
@@ -160,8 +173,8 @@ internal class TerminalCursorTrail {
 
         buildConvexHullPath(tailRect, headRect, trailPath)
 
-        val fade = (1f - rawT).pow(0.75f).coerceIn(0f, 1f)
-        val baseAlpha = if (dark) 1f else 0.88f
+        val fade = (1f - rawT).pow(0.55f).coerceIn(0f, 1f)
+        val baseAlpha = if (dark) 1f else 0.96f
 
         when (shader) {
             TerminalCursorShader.COMET -> {
@@ -348,17 +361,17 @@ internal class TerminalCursorTrail {
     private companion object {
         fun durationFor(shader: TerminalCursorShader, distancePx: Float): Long {
             val base = when (shader) {
-                TerminalCursorShader.WARP -> 185L
-                TerminalCursorShader.TAPERED -> 220L
-                TerminalCursorShader.COMET -> 255L
-                TerminalCursorShader.SWEEP -> 275L
-                TerminalCursorShader.BLAZE -> 295L
-                TerminalCursorShader.RAINBOW -> 310L
+                TerminalCursorShader.WARP -> 320L
+                TerminalCursorShader.TAPERED -> 380L
+                TerminalCursorShader.COMET -> 430L
+                TerminalCursorShader.SWEEP -> 460L
+                TerminalCursorShader.BLAZE -> 480L
+                TerminalCursorShader.RAINBOW -> 500L
                 TerminalCursorShader.OFF -> 0L
             }
-            // Slightly shorter for 1-char typing, slightly longer for big line jumps
-            val scale = (0.78f + (distancePx / 320f).coerceIn(0f, 0.35f))
-            return (base * scale).toLong().coerceAtLeast(110L)
+            // Keep 1-char typing clearly visible while letting big jumps linger slightly longer
+            val scale = (0.88f + (distancePx / 380f).coerceIn(0f, 0.30f))
+            return (base * scale).toLong().coerceAtLeast(260L)
         }
 
         fun lerpRect(a: RectF, b: RectF, t: Float, out: RectF) {
@@ -378,9 +391,8 @@ internal class TerminalCursorTrail {
             rect.set(cx - hw, cy - hh, cx + hw, cy + hh)
         }
 
+        fun easeOutQuad(t: Float): Float = 1f - (1f - t) * (1f - t)
         fun easeOutCubic(t: Float): Float = 1f - (1f - t).pow(3)
-        fun easeOutQuart(t: Float): Float = 1f - (1f - t).pow(4)
-        fun easeOutExpo(t: Float): Float = if (t >= 1f) 1f else 1f - 2f.pow(-10f * t)
         fun easeInOutCubic(t: Float): Float =
             if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).pow(3) / 2f
 

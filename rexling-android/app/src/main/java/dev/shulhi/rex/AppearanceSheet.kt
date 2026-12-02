@@ -45,19 +45,38 @@ import kotlin.math.roundToInt
         val isDarkUi=colors.surface.luminance()<=.5f
         Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(bottom=12.dp)) {
             if(editing==null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Appearance.entries.forEach {mode->FilterChip(selected=appearance==mode,onClick={onAppearance(mode)},
-                        label={Text(when(mode){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"})})}
-                }
-                for((label,preset) in listOf("Light theme" to light,"Dark theme" to dark)) {
-                    Row(Modifier.fillMaxWidth().clickable {editing=preset.terminal.dark;query=""}.padding(horizontal=16.dp,vertical=12.dp),
-                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        ThemeSwatch(preset)
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                            Text(label,style=SettingsType.row)
-                            Text(preset.name,style=SettingsType.detail,color=colors.onSurfaceVariant)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),
+                    verticalArrangement=Arrangement.spacedBy(18.dp),
+                ) {
+                    SettingsSection("Color scheme") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp)) {
+                            PreferenceSegments(
+                                options=Appearance.entries,
+                                selected=appearance,
+                                label={when(it){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"}},
+                                onSelect=onAppearance,
+                            )
                         }
-                        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(16.dp),colors.onSurfaceVariant)
+                    }
+                    SettingsSection("Themes") {
+                        val entries=listOf("Light theme" to light,"Dark theme" to dark)
+                        entries.forEachIndexed {idx,(label,preset)->
+                            if(idx>0) SettingsDivider()
+                            Row(
+                                Modifier.fillMaxWidth().clickable(role=Role.Button) {editing=preset.terminal.dark;query=""}
+                                    .padding(horizontal=16.dp,vertical=13.dp),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(14.dp),
+                            ) {
+                                ThemeSwatch(preset)
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                    Text(label,style=SettingsType.row,color=colors.onSurface)
+                                    Text(preset.name,style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(14.dp),colors.onSurfaceVariant.copy(alpha=0.5f))
+                            }
+                        }
                     }
                 }
             } else {

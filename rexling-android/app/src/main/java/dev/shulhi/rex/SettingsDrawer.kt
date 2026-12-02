@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +25,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -129,6 +132,29 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
     }
 }
 
+@Composable internal fun SheetGlassButton(
+    icon: ChromeIcon,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() <= .5f
+    Box(
+        modifier
+            .size(36.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(colors.onSurface.copy(alpha = if (dark) 0.10f else 0.06f))
+            .border(0.5.dp, colors.onSurface.copy(alpha = if (dark) 0.14f else 0.10f), androidx.compose.foundation.shape.CircleShape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        ChromeSymbol(icon, Modifier.size(16.dp), colors.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
+    }
+}
+
 /** Shared drawer chrome; scrolling stays in the content. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SettingsDrawer(title: String,closeDescription: String,onClose: ()->Unit,
@@ -145,18 +171,32 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
         Column(surface.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)
-            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                onBack?.let {ChromeButton(ChromeIcon.LEFT,backDescription,enabled=dismissEnabled,onClick=it)}
-                Column(Modifier.weight(1f)) {
-                    if(subtitle==null) Text(title,style=SettingsType.row,fontWeight=FontWeight.Bold)
-                    else {
-                        Text(title,style=SettingsType.row,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(subtitle,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines=1,overflow=TextOverflow.Ellipsis)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp),
+            ) {
+                onBack?.let {SheetGlassButton(ChromeIcon.LEFT,backDescription,enabled=dismissEnabled,onClick=it)}
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        title,
+                        style=if(onBack==null && subtitle==null) SettingsType.title else SettingsType.subpageTitle,
+                        color=MaterialTheme.colorScheme.onSurface,
+                        maxLines=1,
+                        overflow=TextOverflow.Ellipsis,
+                    )
+                    if(subtitle!=null) {
+                        Text(
+                            subtitle,
+                            style=SettingsType.detail,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines=1,
+                            overflow=TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 headerActions()
-                if(showClose) ChromeButton(ChromeIcon.CLOSE,closeDescription,enabled=dismissEnabled,onClick=dismiss)
+                if(showClose) SheetGlassButton(ChromeIcon.CLOSE,closeDescription,enabled=dismissEnabled,onClick=dismiss)
             }
             content()
         }

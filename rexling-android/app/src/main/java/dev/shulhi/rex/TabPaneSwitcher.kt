@@ -1,6 +1,7 @@
 package dev.shulhi.rex
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -79,21 +82,56 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
         Column(drawerSurface.fillMaxWidth().height(minOf(preferredHeight,maxHeight*.82f)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
         DrawerHandle(dismiss)
         Column(Modifier.fillMaxWidth().weight(1f).padding(bottom=4.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.weight(1f).height(48.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f),RoundedCornerShape(12.dp)).padding(4.dp).selectableGroup()) {
-                (listOfNotNull(sessions?.let {SwitcherPage.SESSIONS to it.count})+
-                    listOf(SwitcherPage.TABS to windows.size,SwitcherPage.PANES to panes.size)).forEach {(section,count)->
-                    val active=page==section
-                    Row(Modifier.weight(1f).fillMaxHeight().background(if(active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,RoundedCornerShape(9.dp))
-                        .selectable(active,role=Role.Tab,onClick={page=section}),
-                        horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
-                            Text(section.label,style=SettingsType.paneTitle,color=if(active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(6.dp))
-                            Text(count.toString(),style=SettingsType.paneDetail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val scheme=MaterialTheme.colorScheme
+            val darkUi=scheme.surface.luminance()<=.5f
+            val trackShape=RoundedCornerShape(13.dp)
+            val thumbShape=RoundedCornerShape(10.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(trackShape)
+                        .background(scheme.onSurface.copy(alpha=if(darkUi) 0.10f else 0.06f))
+                        .border(0.5.dp,scheme.outlineVariant.copy(alpha=if(darkUi) 0.22f else 0.28f),trackShape)
+                        .padding(3.dp)
+                        .selectableGroup(),
+                    horizontalArrangement=Arrangement.spacedBy(3.dp),
+                ) {
+                    (listOfNotNull(sessions?.let {SwitcherPage.SESSIONS to it.count})+
+                        listOf(SwitcherPage.TABS to windows.size,SwitcherPage.PANES to panes.size)).forEach {(section,count)->
+                        val active=page==section
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .then(
+                                    if(active) Modifier
+                                        .shadow(if(darkUi) 2.dp else 3.dp,thumbShape,clip=false)
+                                        .clip(thumbShape)
+                                        .background(if(darkUi) scheme.surfaceBright else scheme.surface)
+                                        .border(0.5.dp,scheme.outlineVariant.copy(alpha=if(darkUi) 0.35f else 0.25f),thumbShape)
+                                    else Modifier.clip(thumbShape),
+                                )
+                                .selectable(active,role=Role.Tab,onClick={page=section}),
+                            horizontalArrangement=Arrangement.Center,
+                            verticalAlignment=Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                section.label,
+                                style=SettingsType.paneTitle,
+                                color=if(active) scheme.onSurface else scheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                count.toString(),
+                                style=SettingsType.paneDetail,
+                                color=if(active) scheme.primary else scheme.onSurfaceVariant.copy(alpha=0.8f),
+                            )
+                        }
                     }
                 }
-                }
-                IconButton(onClick=dismiss,modifier=Modifier.semantics {contentDescription="Close tab and pane switcher"}) {ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp))}
+                SheetGlassButton(ChromeIcon.CLOSE,"Close tab and pane switcher",onClick=dismiss)
             }
             if(error.isNotBlank()) Text(error,Modifier.padding(horizontal=16.dp,vertical=4.dp),style=SettingsType.paneDetail,color=MaterialTheme.colorScheme.error,maxLines=2,overflow=TextOverflow.Ellipsis)
             pageState.SaveableStateProvider(page.name) {

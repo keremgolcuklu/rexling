@@ -272,7 +272,7 @@ private fun <T> RexSegmentRow(
         val dark=colors.surface.luminance()<=.5f
         Column(frost.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)
-            // Prominent header: large left title on root, centered subpage title with glass back pill
+            // Prominent header: large left title on root, symmetric circular glass back & close on subpages
             Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
                 if(page==null) {
                     Text(
@@ -282,20 +282,11 @@ private fun <T> RexSegmentRow(
                         color=colors.onSurface,
                     )
                 } else {
-                    Row(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .clip(CircleShape)
-                            .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
-                            .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),CircleShape)
-                            .clickable(role=Role.Button) {page=null}
-                            .padding(start=9.dp,end=13.dp,top=7.dp,bottom=7.dp),
-                        verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(4.dp),
-                    ) {
-                        ChromeSymbol(ChromeIcon.LEFT,Modifier.size(14.dp),colors.onSurface)
-                        Text("Settings",style=SettingsType.detail,fontWeight=FontWeight.SemiBold,color=colors.onSurface)
-                    }
+                    SheetGlassButton(
+                        ChromeIcon.LEFT,
+                        "Back to settings",
+                        Modifier.align(Alignment.CenterStart),
+                    ) {page=null}
                     Text(
                         page?.title.orEmpty(),
                         Modifier.align(Alignment.Center),
@@ -303,18 +294,12 @@ private fun <T> RexSegmentRow(
                         color=colors.onSurface,
                     )
                 }
-                Box(
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
-                        .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),CircleShape)
-                        .clickable(role=Role.Button,onClick=dismiss),
-                    contentAlignment=Alignment.Center,
-                ) {
-                    ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(16.dp),colors.onSurface)
-                }
+                SheetGlassButton(
+                    ChromeIcon.CLOSE,
+                    "Close settings",
+                    Modifier.align(Alignment.CenterEnd),
+                    onClick=dismiss,
+                )
             }
 
             Column(
