@@ -30,6 +30,7 @@ internal enum class AppIconOption(
     val aliasClass: String,
 ) {
     DEFAULT("default", "Rexling", "Default", "dev.shulhi.rex.LauncherDefault"),
+    REXIE("rexie", "Rexie", "Rex macOS icon", "dev.shulhi.rex.LauncherRexie"),
     MIDNIGHT("midnight", "Midnight", "Dark dino", "dev.shulhi.rex.LauncherMidnight"),
     SHELL("shell", "Shell", "Dark terminal", "dev.shulhi.rex.LauncherShell"),
     VIBE("vibe", "Vibe", "Gradient terminal", "dev.shulhi.rex.LauncherAurora");
@@ -110,6 +111,12 @@ private fun AppIconPreview(option: AppIconOption) {
             contentAlignment = Alignment.Center,
         ) {
             Image(painterResource(R.drawable.rexlink_dinosaur), contentDescription = null, modifier = Modifier.fillMaxSize())
+        }
+        AppIconOption.REXIE -> Box(
+            Modifier.size(42.dp).clip(shape).border(0.5.dp, border, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(painterResource(R.drawable.rex_icon_rexie), contentDescription = null, modifier = Modifier.fillMaxSize())
         }
         AppIconOption.MIDNIGHT -> Box(
             Modifier.size(42.dp).clip(shape).background(
