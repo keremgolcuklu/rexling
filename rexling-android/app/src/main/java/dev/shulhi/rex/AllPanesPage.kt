@@ -1,10 +1,12 @@
 package dev.shulhi.rex
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -14,30 +16,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable internal fun SwitcherSearchField(
     query: String, onQuery: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val searchStyle = SettingsType.paneTitle.copy(fontWeight = FontWeight.Normal)
+    val dark = colors.surface.luminance() <= .5f
+    val searchStyle = SettingsType.paneTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.Normal)
+    val shape = RoundedCornerShape(999.dp)
     BasicTextField(
         query, onQuery,
-        modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant.copy(alpha = .45f)).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.height(40.dp).clip(shape)
+            .background(colors.onSurface.copy(alpha = if (dark) 0.10f else 0.06f))
+            .border(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.22f else 0.28f), shape)
+            .padding(horizontal = 12.dp),
         textStyle = searchStyle.copy(color = colors.onSurface),
         singleLine = true,
         cursorBrush = SolidColor(colors.primary),
         decorationBox = { field ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(17.dp), colors.onSurfaceVariant)
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(placeholder, style = searchStyle, color = colors.onSurfaceVariant,
+                ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(16.dp), colors.onSurfaceVariant)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Text(placeholder, style = searchStyle, color = colors.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     field()
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurface.copy(alpha = if (dark) 0.14f else 0.08f))
+                            .clickable(role = Role.Button, onClickLabel = "Clear search") { onQuery("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(12.dp), colors.onSurfaceVariant)
+                    }
                 }
             }
         },

@@ -29,8 +29,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * The Sessions page of the switcher: [current] names the session whose tabs and panes the other
@@ -139,7 +141,12 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                 val ids=if(tabs) windows.map {it.id} else panes.map {it.id}
                 val list=rememberLazyListState()
                 val drag=remember(page,reorderKey,if(tabs) "" else selectedWindow) {TabDrag()}
-                var revealedRow by remember(page,reorderKey,selectedWindow) {mutableStateOf<String?>(null)}
+                var query by rememberSaveable(page,reorderKey,if(tabs) "" else selectedWindow) {mutableStateOf("")}
+                var newPaneMenu by remember(page,reorderKey,selectedWindow) {mutableStateOf(false)}
+                val trimmedQuery=query.trim()
+                val canReorder=enabled && trimmedQuery.isEmpty()
+                val anchorBlock=selectedBlock.takeIf {id->panes.any {it.id==id}} ?: panes.firstOrNull()?.id.orEmpty()
+                var revealedRow by remember(page,reorderKey,selectedWindow,trimmedQuery) {mutableStateOf<String?>(null)}
                 val haptic=LocalHapticFeedback.current
                 val edge=with(LocalDensity.current) {32.dp.toPx()}
                 val speed=with(LocalDensity.current) {420.dp.toPx()}
@@ -156,12 +163,12 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                 fun rowModifier(id: String)=Modifier
                     .zIndex(if(drag.id==id) 1f else 0f).graphicsLayer {translationY=drag.translation(id,list)}
                 fun rowActions(id: String): List<CustomAccessibilityAction> =
-                        if(enabled) buildList {
+                        if(canReorder) buildList {
                             val index=ids.indexOf(id)
                             if(index>0) add(CustomAccessibilityAction("Move up") {moveBy(id,-1)})
                             if(index>=0 && index<ids.lastIndex) add(CustomAccessibilityAction("Move down") {moveBy(id,1)})
                         } else emptyList()
-                LaunchedEffect(ids,enabled) {drag.cancel()}
+                LaunchedEffect(ids,canReorder) {drag.cancel()}
                 LaunchedEffect(drag.id) {
                     var previous=withFrameNanos {it}
                     while(drag.id!=null) {
@@ -177,29 +184,75 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                     }
                 }
                 Column(Modifier.fillMaxSize()) {
-                    if(tabs || sessions!=null || hasLayout) Row(
+                    Row(
                         Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=8.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp),
                         verticalAlignment=Alignment.CenterVertically,
                     ) {
-                        if(sessions!=null) SwitcherSessionLabel(sessions.current,Modifier.weight(1f)) {page=SwitcherPage.SESSIONS}
-                        else Spacer(Modifier.weight(1f))
-                        if(tabs) SwitcherAddButton("New tab",canCreateTab,onNewTab)
-                        else if(hasLayout) FilterChip(
-                            selected=showLayout,
-                            onClick={
-                                showLayout=!showLayout
-                                if(showLayout) list.requestScrollToItem(0)
-                            },
-                            label={Text(if(showLayout) "Hide map" else "Show map",style=SettingsType.paneDetail)},
-                            leadingIcon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(15.dp),LocalContentColor.current)},
-                            shape=RoundedCornerShape(percent=50),
-                            modifier=Modifier.height(40.dp),
+                        SwitcherSearchField(
+                            query=query,
+                            onQuery={query=it},
+                            placeholder=if(tabs) "Find tab…" else "Find pane…",
+                            modifier=Modifier.weight(1f),
                         )
+                        if(tabs) {
+                            SwitcherAddButton("New tab",canCreateTab,onNewTab)
+                        } else {
+                            if(hasLayout) {
+                                val mapShape=RoundedCornerShape(12.dp)
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(mapShape)
+                                        .background(
+                                            if(showLayout) scheme.primary.copy(alpha=if(darkUi) 0.24f else 0.14f)
+                                            else scheme.onSurface.copy(alpha=if(darkUi) 0.10f else 0.06f),
+                                        )
+                                        .border(
+                                            0.5.dp,
+                                            if(showLayout) scheme.primary.copy(alpha=0.45f)
+                                            else scheme.outlineVariant.copy(alpha=if(darkUi) 0.22f else 0.28f),
+                                            mapShape,
+                                        )
+                                        .clickable(role=Role.Button,onClickLabel=if(showLayout) "Hide layout map" else "Show layout map") {
+                                            showLayout=!showLayout
+                                            if(showLayout) list.requestScrollToItem(0)
+                                        },
+                                    contentAlignment=Alignment.Center,
+                                ) {
+                                    ChromeSymbol(
+                                        ChromeIcon.SPLIT,
+                                        Modifier.size(17.dp),
+                                        if(showLayout) scheme.primary else scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Box {
+                                SwitcherAddButton("New pane",canCreatePane && anchorBlock.isNotBlank()) {
+                                    newPaneMenu=true
+                                }
+                                DropdownMenu(
+                                    expanded=newPaneMenu,
+                                    onDismissRequest={newPaneMenu=false},
+                                    shape=RoundedCornerShape(16.dp),
+                                    containerColor=scheme.surface,
+                                    tonalElevation=0.dp,
+                                ) {
+                                    TerminalMenuItem(PaneSplit.RIGHT.label,ChromeIcon.SPLIT_RIGHT,enabled=canCreatePane && anchorBlock.isNotBlank()) {
+                                        newPaneMenu=false
+                                        onNewPane(anchorBlock,PaneSplit.RIGHT)
+                                    }
+                                    TerminalMenuItem(PaneSplit.BELOW.label,ChromeIcon.SPLIT_BELOW,enabled=canCreatePane && anchorBlock.isNotBlank()) {
+                                        newPaneMenu=false
+                                        onNewPane(anchorBlock,PaneSplit.BELOW)
+                                    }
+                                }
+                            }
+                        }
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f).selectableGroup().semantics {contentDescription=if(tabs) "Reorder tabs" else "Reorder panes"}
-                        .pointerInput(enabled,ids,reorderKey,selectedWindow,page) {
-                            if(enabled) detectTabDrag(
+                        .pointerInput(canReorder,ids,reorderKey,selectedWindow,page) {
+                            if(canReorder) detectTabDrag(
                                 start={point->
                                     val started=drag.start(ids,list,point.y)
                                     if(started) {revealedRow=null;haptic.performHapticFeedback(HapticFeedbackType.LongPress)}
@@ -212,10 +265,23 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                                     drag.cancel()
                                 })
                         },state=list,userScrollEnabled=drag.id==null,
-                        contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         if(tabs) {
-                            if(windows.isEmpty()) item {SwitcherEmpty("No tabs yet","Create a tab to start a terminal.")}
-                            val displayed=if(drag.id==null) windows else drag.order.mapNotNull {id->windows.firstOrNull {it.id==id}}
+                            val ordered=if(drag.id==null) windows else drag.order.mapNotNull {id->windows.firstOrNull {it.id==id}}
+                            val displayed=if(trimmedQuery.isEmpty()) ordered else ordered.filter {tab->
+                                tabTitle(tab).contains(trimmedQuery,ignoreCase=true) ||
+                                    tab.blocks.any {b->
+                                        (programs[b.id]?.label.orEmpty().contains(trimmedQuery,ignoreCase=true)) ||
+                                            titles[b.id].orEmpty().contains(trimmedQuery,ignoreCase=true) ||
+                                            directories[b.id].orEmpty().contains(trimmedQuery,ignoreCase=true)
+                                    }
+                            }
+                            if(displayed.isEmpty()) item {
+                                SwitcherEmpty(
+                                    if(windows.isEmpty()) "No tabs yet" else "No matching tabs",
+                                    if(windows.isEmpty()) "Create a tab to start a terminal." else "Try a different search term.",
+                                )
+                            }
                             items(displayed,key={it.id}) {tab->
                                 val focus=selectedPane(tab)
                                 val block=tab.blocks.getOrNull(focus)
@@ -223,7 +289,7 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                                 val title=tabTitle(tab)
                                 val count="${tab.blocks.size} pane${if(tab.blocks.size==1) "" else "s"}"
                                 val directory=directories[block?.id].orEmpty()
-                                val subtitle=listOfNotNull(if(tab.id==selectedWindow) "Viewing" else null,count,directory.takeIf {it.isNotBlank()}).joinToString(" · ")
+                                val subtitle=listOfNotNull(count,directory.takeIf {it.isNotBlank()}).joinToString(" · ")
                                 SwitcherItem(title,subtitle,icons,focus,tab.id==selectedWindow,
                                     "Tab $title",enabled,enabled && tab.blocks.isNotEmpty(),{onTab(tab.id)},
                                     Modifier.animateItem(fadeInSpec=null,fadeOutSpec=null,placementSpec=if(drag.id==tab.id) null else androidx.compose.animation.core.spring()).then(rowModifier(tab.id)),
@@ -233,17 +299,28 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                                     ))
                             }
                         } else {
-                            if(panes.isEmpty()) item {SwitcherEmpty("No panes yet","Choose a tab or create a new one.")}
-                            else if(hasLayout && showLayout) item(key="layout") {
+                            if(panes.isNotEmpty() && hasLayout && showLayout && trimmedQuery.isEmpty()) item(key="layout") {
                                 PaneLayoutMap(current!!,selectedBlock,programs,titles,enabled,onSelect=onPane)
                                 Spacer(Modifier.height(4.dp))
                             }
-                            val displayed=if(drag.id==null) panes else drag.order.mapNotNull {id->panes.firstOrNull {it.id==id}}
+                            val ordered=if(drag.id==null) panes else drag.order.mapNotNull {id->panes.firstOrNull {it.id==id}}
+                            val displayed=if(trimmedQuery.isEmpty()) ordered else ordered.filter {block->
+                                val program=programs[block.id] ?: ProgramIdentity.Loading
+                                program.paneTitle(block.label,titles[block.id].orEmpty()).contains(trimmedQuery,ignoreCase=true) ||
+                                    program.label.contains(trimmedQuery,ignoreCase=true) ||
+                                    directories[block.id].orEmpty().contains(trimmedQuery,ignoreCase=true)
+                            }
+                            if(displayed.isEmpty()) item {
+                                SwitcherEmpty(
+                                    if(panes.isEmpty()) "No panes yet" else "No matching panes",
+                                    if(panes.isEmpty()) "Choose a tab or create a new pane." else "Try a different search term.",
+                                )
+                            }
                             items(displayed,key={it.id}) {block->
                                 val program=programs[block.id] ?: ProgramIdentity.Loading
                                 val title=program.paneTitle(block.label,titles[block.id].orEmpty())
                                 val placement=placements[block.id]
-                                val subtitle=listOfNotNull(if(block.id==selectedBlock) "Viewing" else null,if(placement?.floating==true) "Floating" else null,directories[block.id].orEmpty().ifBlank {program.label}).joinToString(" · ")
+                                val subtitle=listOfNotNull(if(placement?.floating==true) "Floating" else null,directories[block.id].orEmpty().ifBlank {program.label}).joinToString(" · ")
                                 SwitcherItem(title,subtitle,listOf(program),0,block.id==selectedBlock,
                                     "Pane $title",enabled,enabled,{
                                         if(revealedRow==block.id) reveal(block.id,false) else onPane(block.id)
@@ -300,8 +377,21 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
     reorderActions: List<CustomAccessibilityAction>,revealed: Boolean,onReveal: (Boolean)->Unit,actions: List<SwitcherRowAction>,
     trailing: @Composable ()->Unit={}) {
     val scheme=MaterialTheme.colorScheme
+    val dark=scheme.surface.luminance()<=.5f
+    val rowShape=RoundedCornerShape(14.dp)
     SwitcherSwipeRow(revealed,onReveal,actions,enabled,modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min=56.dp).background(scheme.surfaceVariant.copy(alpha=if(active) .8f else .35f))
+        Row(Modifier.fillMaxWidth().heightIn(min=58.dp)
+            .clip(rowShape)
+            .background(
+                if(active) scheme.primary.copy(alpha=if(dark) 0.16f else 0.10f)
+                else scheme.onSurface.copy(alpha=if(dark) 0.06f else 0.04f),
+            )
+            .border(
+                0.5.dp,
+                if(active) scheme.primary.copy(alpha=if(dark) 0.35f else 0.28f)
+                else scheme.outlineVariant.copy(alpha=if(dark) 0.18f else 0.22f),
+                rowShape,
+            )
             .selectable(active,enabled=canOpen,role=Role.RadioButton,onClick=onSelect)
             .semantics {
                 contentDescription=description
@@ -309,13 +399,32 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                 customActions=if(enabled) reorderActions+actions.filter {it.enabled}.map {action->
                     CustomAccessibilityAction(action.label) {onReveal(false);action.run();true}
                 } else emptyList()
-            }.padding(start=8.dp,end=12.dp,top=4.dp,bottom=4.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.width(3.dp).height(22.dp).then(if(active) Modifier.background(scheme.primary,RoundedCornerShape(2.dp)) else Modifier))
-            Box(Modifier.width(36.dp),contentAlignment=Alignment.Center) {ProgramStack(programs,focus,fixedSlot=true)}
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
-                Text(title,style=SettingsType.paneTitle,color=if(active) scheme.primary else scheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(subtitle,style=SettingsType.paneDetail,color=scheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }.padding(start=10.dp,end=12.dp,top=8.dp,bottom=8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.width(34.dp),contentAlignment=Alignment.Center) {ProgramStack(programs,focus,fixedSlot=true)}
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    style=SettingsType.paneTitle.copy(fontWeight=if(active) FontWeight.SemiBold else FontWeight.Medium),
+                    color=if(active) scheme.primary else scheme.onSurface,
+                    maxLines=1,overflow=TextOverflow.Ellipsis,
+                )
+                if(subtitle.isNotBlank()) {
+                    Text(subtitle,style=SettingsType.paneDetail,color=scheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            if(active) {
+                Text(
+                    "Active",
+                    fontFamily=MonoUi,
+                    fontSize=10.sp,
+                    fontWeight=FontWeight.Medium,
+                    color=scheme.primary,
+                    modifier=Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(scheme.primary.copy(alpha=if(dark) 0.22f else 0.12f))
+                        .padding(horizontal=7.dp,vertical=3.dp),
+                )
             }
             trailing()
         }
@@ -323,22 +432,36 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
 }
 
 @Composable internal fun SwitcherAddButton(label: String,enabled: Boolean,onClick: ()->Unit) {
-    FilledTonalButton(onClick=onClick,enabled=enabled,contentPadding=PaddingValues(horizontal=10.dp),
-        modifier=Modifier.heightIn(min=40.dp)) {
-        ChromeSymbol(ChromeIcon.ADD,Modifier.size(15.dp),LocalContentColor.current)
-        Spacer(Modifier.width(4.dp))
-        Text(label,style=SettingsType.paneDetail,maxLines=1)
-    }
-}
-
-@Composable private fun SwitcherSessionLabel(current: String,modifier: Modifier,onClick: ()->Unit) {
     val scheme=MaterialTheme.colorScheme
-    Row(modifier.clip(RoundedCornerShape(10.dp))
-        .clickable(role=Role.Button,onClickLabel="Switch session",onClick=onClick).padding(horizontal=4.dp,vertical=6.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text("Session",style=SettingsType.paneDetail,color=scheme.onSurfaceVariant)
-        Text(current.ifBlank {"None"},Modifier.weight(1f,fill=false),style=SettingsType.paneTitle,color=scheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
-        ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(14.dp).graphicsLayer {rotationZ=-90f},scheme.onSurfaceVariant)
+    val dark=scheme.surface.luminance()<=.5f
+    val shape=RoundedCornerShape(12.dp)
+    val contentColor=if(enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha=0.45f)
+    Row(
+        Modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(
+                if(enabled) scheme.primary.copy(alpha=if(dark) 0.20f else 0.12f)
+                else scheme.onSurface.copy(alpha=if(dark) 0.06f else 0.04f),
+            )
+            .border(
+                0.5.dp,
+                if(enabled) scheme.primary.copy(alpha=if(dark) 0.42f else 0.30f)
+                else scheme.outlineVariant.copy(alpha=0.18f),
+                shape,
+            )
+            .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+            .padding(horizontal=12.dp),
+        verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(5.dp),
+    ) {
+        ChromeSymbol(ChromeIcon.ADD,Modifier.size(15.dp),contentColor)
+        Text(
+            label,
+            style=SettingsType.paneDetail.copy(fontWeight=FontWeight.SemiBold),
+            color=contentColor,
+            maxLines=1,
+        )
     }
 }
 

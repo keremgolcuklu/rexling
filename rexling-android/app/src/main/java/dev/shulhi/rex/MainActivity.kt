@@ -1749,12 +1749,9 @@ private fun getClipboard(context: Context)=context.getSystemService(Context.CLIP
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             SwitcherSearchField(search,{search=it},"Find session…",Modifier.weight(1f))
-            if(allPanes!=null) TextButton(onClick={showAllPanes=true},contentPadding=PaddingValues(horizontal=6.dp)) {
-                Text("All panes",style=SettingsType.paneDetail,maxLines=1)
-            }
             SwitcherAddButton("New session",canCreate,onNew)
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f),contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             if(groups.isEmpty()) item {Text(if(targets.isEmpty()) "No sessions yet" else "No matching sessions",Modifier.padding(vertical=16.dp),style=SettingsType.paneTitle,color=scheme.onSurfaceVariant)}
             groups.forEach {group->
                 item(key="server:${group.server.id}") {
