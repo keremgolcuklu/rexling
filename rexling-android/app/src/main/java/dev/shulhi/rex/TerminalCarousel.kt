@@ -191,6 +191,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     view.roundedSelectionCorners=selectionOptions.roundedCorners
                                     view.cursorStyleOverride=cursorOptions.style
                                     view.cursorBlinkEnabled=cursorOptions.blink
+                                    view.cursorShader=cursorOptions.shader
                                     view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame
                                     view.interactive=center

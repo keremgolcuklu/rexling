@@ -328,6 +328,7 @@ internal fun MultiPaneLayout(
                         view.roundedSelectionCorners=selectionOptions.roundedCorners
                         view.cursorStyleOverride=cursorOptions.style
                         view.cursorBlinkEnabled=cursorOptions.blink
+                        view.cursorShader=cursorOptions.shader
                         view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                         view.textSp=fontSize
                         view.setTerminalPaddingDp(layoutOptions.padding.horizontalDp,layoutOptions.padding.topDp,if(floating) layoutOptions.padding.topDp else bottomPaddingDp)

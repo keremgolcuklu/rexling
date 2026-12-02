@@ -92,9 +92,27 @@ internal enum class TerminalLineHeight(val key: String, val label: String, val m
     }
 }
 
+internal enum class TerminalCursorShader(val key: String, val label: String) {
+    OFF("off", "Off"),
+    COMET("comet", "Comet"),
+    WARP("warp", "Warp"),
+    SWEEP("sweep", "Sweep"),
+    BLAZE("blaze", "Blaze"),
+    TAPERED("tapered", "Tapered"),
+    RAINBOW("rainbow", "Rainbow");
+
+    fun next(): TerminalCursorShader = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): TerminalCursorShader =
+            entries.firstOrNull { it.key == raw } ?: OFF
+    }
+}
+
 internal data class TerminalCursorOptions(
     val style: TerminalCursorStyle = TerminalCursorStyle.AUTO,
     val blink: Boolean = true,
+    val shader: TerminalCursorShader = TerminalCursorShader.OFF,
 )
 
 internal data class TerminalLayoutOptions(

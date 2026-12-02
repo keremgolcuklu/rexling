@@ -204,6 +204,7 @@ class TerminalView(context: Context) : View(context) {
         if(value!=null && value!=currentScreen) awake.activity()
         val resetCursor=currentScreen?.let {it.cursorX!=value?.cursorX || it.cursorY!=value?.cursorY || it.cursorStyle!=value?.cursorStyle || it.cursorBlinking!=value?.cursorBlinking || it.scroll.below!=value?.scroll?.below} ?: true
         val columns=currentScreen?.columns;val rows=currentScreen?.rows;currentScreen=value;frameTraceToken=null
+        if(value==null || value.scroll.below!=0L || columns!=value.columns || rows!=value.rows) cursorTrail.reset()
         if(columns!=value?.columns || rows!=value?.rows) {scrollMotion.reset();configureRendering()}
         reportCursorViewport()
         if(resetCursor) refreshCursorBlink()
@@ -241,6 +242,9 @@ class TerminalView(context: Context) : View(context) {
         set(value) { if (field != value) { field = value; invalidate() } }
     var cursorBlinkEnabled: Boolean = true
         set(value) { if (field != value) { field = value; refreshCursorBlink() } }
+    internal var cursorShader: TerminalCursorShader = TerminalCursorShader.OFF
+        set(value) { if (field != value) { field = value; cursorTrail.reset(); invalidate() } }
+    private val cursorTrail = TerminalCursorTrail()
     var lineHeightMultiplier: Float = 1.0f
         set(value) {
             val clamped = value.coerceIn(1.0f, 1.5f)
@@ -304,6 +308,7 @@ class TerminalView(context: Context) : View(context) {
         val b = (bottom * density).roundToInt().toFloat()
         if (h == insetHorizontal && t == insetTop && b == insetBottom) return
         insetHorizontal = h; insetTop = t; insetBottom = b
+        cursorTrail.reset()
         configureRendering();clearRows();reportDimensions();reportCursorViewport(); invalidate()
     }
     private val paneGesture = PaneGesture(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), 48f * resources.displayMetrics.density)
@@ -338,7 +343,7 @@ class TerminalView(context: Context) : View(context) {
         val next = max(1, floor(contentWidth / desiredCellWidth).toInt()) to max(1, floor(contentHeight / desiredCellHeight).toInt())
         if (width > 0 && height > 0 && (force || next != dimensions)) { dimensions = next; onDimensions(next.first, next.second) }
     }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {scrollMotion.reset();clearSelection();copyAnimRects=emptyList();configureRendering();reportDimensions();reportCursorViewport()}
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {scrollMotion.reset();clearSelection();copyAnimRects=emptyList();cursorTrail.reset();configureRendering();reportDimensions();reportCursorViewport()}
     override fun onDraw(canvas: Canvas) {
         val frame = selection?.frame ?: screen ?: return
         val saved = canvas.save()
@@ -427,8 +432,16 @@ class TerminalView(context: Context) : View(context) {
                 TerminalCursorStyle.BLOCK -> 1
                 TerminalCursorStyle.UNDERLINE -> 2
             }
+            val thickness=max(1f,resources.displayMetrics.density*1.5f)
+            if(frame.scroll.below==0L && cursorShader!=TerminalCursorShader.OFF) {
+                val cRight=if(effectiveStyle==0) x+thickness else x+cursorWidth
+                val cTop=if(effectiveStyle==2) y+cellHeight-thickness else y
+                cursorTrail.updateCursor(cursorShader,x,cTop,cRight,y+cellHeight)
+                if(cursorTrail.draw(canvas,cursorShader,palette.accent,palette.dark,resources.displayMetrics.density)) {
+                    postInvalidateOnAnimation()
+                }
+            }
             if(cursorLit) {
-                val thickness=max(1f,resources.displayMetrics.density*1.5f)
                 when(effectiveStyle) {
                     0->canvas.drawRect(x,y,x+thickness,y+cellHeight,backgroundPaint)
                     2->canvas.drawRect(x,y+cellHeight-thickness,x+cursorWidth,y+cellHeight,backgroundPaint)

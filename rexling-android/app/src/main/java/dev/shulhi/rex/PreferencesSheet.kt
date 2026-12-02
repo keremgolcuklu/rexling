@@ -166,6 +166,7 @@ private fun RexSettingsDivider() {
     terminalPadding: TerminalPaddingMode=TerminalPaddingMode.NORMAL,onTerminalPadding: (TerminalPaddingMode)->Unit={},
     terminalCursorStyle: TerminalCursorStyle=TerminalCursorStyle.AUTO,onTerminalCursorStyle: (TerminalCursorStyle)->Unit={},
     terminalCursorBlink: Boolean=true,onTerminalCursorBlink: (Boolean)->Unit={},
+    terminalCursorShader: TerminalCursorShader=TerminalCursorShader.OFF,onTerminalCursorShader: (TerminalCursorShader)->Unit={},
     terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     appearanceLabel: String="",themeName: String="",serverCount: Int=0,versionLabel: String="") {
@@ -456,6 +457,48 @@ private fun RexSettingsDivider() {
                             }
                         }
                         SettingsSection("Experimental",compact=true) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                    Text("Cursor shaders",style=SettingsType.row)
+                                    Text("Animated motion trail when the terminal cursor jumps or moves.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                val rows=listOf(
+                                    listOf(TerminalCursorShader.OFF,TerminalCursorShader.COMET,TerminalCursorShader.WARP,TerminalCursorShader.SWEEP),
+                                    listOf(TerminalCursorShader.BLAZE,TerminalCursorShader.TAPERED,TerminalCursorShader.RAINBOW),
+                                )
+                                rows.forEach {rowItems->
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                        rowItems.forEach {preset->
+                                            val selected=preset==terminalCursorShader
+                                            val pillShape=RoundedCornerShape(10.dp)
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .clip(pillShape)
+                                                    .background(if(selected) colors.primaryContainer else colors.onSurface.copy(alpha=if(dark) 0.08f else 0.05f))
+                                                    .border(
+                                                        width=if(selected) 1.dp else 0.5.dp,
+                                                        color=if(selected) colors.primary.copy(alpha=0.6f) else colors.outlineVariant.copy(alpha=0.35f),
+                                                        shape=pillShape,
+                                                    )
+                                                    .selectable(selected=selected,role=Role.RadioButton,onClick={onTerminalCursorShader(preset)})
+                                                    .padding(vertical=8.dp),
+                                                contentAlignment=Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    preset.label,
+                                                    style=SettingsType.detail,
+                                                    fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color=if(selected) colors.onPrimaryContainer else colors.onSurface,
+                                                    maxLines=1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            SettingsDivider()
                             Row(Modifier.fillMaxWidth().toggleable(value=codexTitleAttention,role=Role.Switch,onValueChange=onCodexTitleAttention)
                                 .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
