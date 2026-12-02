@@ -392,21 +392,42 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val paneObscured=homeOpen || menu || quickSwitcherOpen || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
     val panesWithKeyboard=remember {mutableStateMapOf<String,Boolean>()}
     val terminalVisibleNow=!paneObscured && !tabOverview && !composerOpen && !terminalSearchOpen
-    LaunchedEffect(chosen,keyboardVisible,terminalVisibleNow) {
-        if(terminalVisibleNow && chosen.isNotBlank()) {
+    var suppressImeRecordUntil by remember {mutableLongStateOf(0L)}
+    var trackedPane by remember {mutableStateOf("")}
+    var wasTerminalVisible by remember {mutableStateOf(false)}
+    var imeResumeTick by remember {mutableIntStateOf(0)}
+    val lifecycleOwner=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer=androidx.lifecycle.LifecycleEventObserver {_,event->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) imeResumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {lifecycleOwner.lifecycle.removeObserver(observer)}
+    }
+    LaunchedEffect(keyboardVisible) {
+        if(terminalVisibleNow && chosen.isNotBlank() && chosen==trackedPane && wasTerminalVisible &&
+            android.os.SystemClock.uptimeMillis()>=suppressImeRecordUntil) {
             panesWithKeyboard[chosen]=keyboardVisible
         }
     }
-    var prevChosenForIme by remember {mutableStateOf("")}
-    var prevHiddenForIme by remember {mutableStateOf(false)}
-    LaunchedEffect(chosen,terminalVisibleNow,model.keepKeyboardOpen,controlled) {
-        val switched=chosen.isNotBlank() && chosen!=prevChosenForIme
-        val returned=terminalVisibleNow && prevHiddenForIme
-        prevChosenForIme=chosen
-        prevHiddenForIme=!terminalVisibleNow
-        if(model.keepKeyboardOpen && terminalVisibleNow && (switched || returned) && panesWithKeyboard[chosen]==true && controlled && !keyboardVisible) {
-            kotlinx.coroutines.delay(60)
-            terminalView?.keyboard()
+    LaunchedEffect(chosen,terminalVisibleNow,imeResumeTick,model.keepKeyboardOpen,controlled) {
+        val switched=chosen.isNotBlank() && chosen!=trackedPane
+        val returned=terminalVisibleNow && !wasTerminalVisible
+        val resumed=imeResumeTick>0 && terminalVisibleNow && chosen.isNotBlank()
+        val shouldRestore=model.keepKeyboardOpen && terminalVisibleNow && (switched || returned || resumed) &&
+            panesWithKeyboard[chosen]==true && !keyboardVisible
+        trackedPane=chosen
+        wasTerminalVisible=terminalVisibleNow
+        if(shouldRestore) {
+            suppressImeRecordUntil=android.os.SystemClock.uptimeMillis()+700L
+            for(attempt in 0 until 5) {
+                kotlinx.coroutines.delay(if(attempt==0) 120L else 80L)
+                val view=terminalView
+                if(view!=null && view.isAttachedToWindow) {
+                    showKeyboard()
+                    break
+                }
+            }
         }
     }
     val zoomed=window?.zoomed.orEmpty()
