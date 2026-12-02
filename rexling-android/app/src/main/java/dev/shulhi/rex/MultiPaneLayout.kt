@@ -129,6 +129,7 @@ internal fun MultiPaneLayout(
     val cursorOptions=LocalTerminalCursorOptions.current
     val layoutOptions=LocalTerminalLayoutOptions.current
     val fadeUnfocused=LocalFadeUnfocusedPanes.current
+    val keyboardSuggestionsEnabled=LocalKeyboardSuggestions.current
     val scheme=MaterialTheme.colorScheme
     // Rects are fractions of the tab; normalize to the tiled panes' own bounds.
     val left=placements.minOf {it.x};val top=placements.minOf {it.y}
@@ -366,7 +367,7 @@ internal fun MultiPaneLayout(
                         view.interactive=live
                         view.onFocusTap=focusPane
                         view.keepAwakeMode=if(live) keepAwake else KeepScreenAwake.SYSTEM
-                        view.keyboardSuggestions=programs[pane.id]?.kind!=ProgramKind.NEOVIM
+                        view.keyboardSuggestions=keyboardSuggestionsEnabled && programs[pane.id]?.kind!=ProgramKind.NEOVIM
                         view.imeEnterSubmits=imeEnterSubmits
                         view.controlled=live && controlled
                         view.onDimensions=dimensions

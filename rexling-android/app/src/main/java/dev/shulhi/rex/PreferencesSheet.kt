@@ -262,6 +262,7 @@ private fun <T> RexSegmentRow(
     terminalCursorShader: TerminalCursorShader=TerminalCursorShader.OFF,onTerminalCursorShader: (TerminalCursorShader)->Unit={},
     terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
+    keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
     appearance: Appearance=Appearance.SYSTEM,onAppearanceChange: (Appearance)->Unit={},
     themes: List<AppTheme> = emptyList(),lightTheme: AppTheme?=null,darkTheme: AppTheme?=null,onThemeSelect: (String)->Unit={},
     initialPage: SettingsPage?=null,onPageChange: (SettingsPage?)->Unit={},
@@ -683,6 +684,13 @@ private fun <T> RexSegmentRow(
                             }
                         }
                         RexSettingsSection("Input & Enter") {
+                            RexToggleRow(
+                                title="Keyboard suggestions & autocorrect",
+                                subtitle="When off, every character is sent to the terminal immediately without waiting for Space.",
+                                checked=keyboardSuggestions,
+                                onCheckedChange=onKeyboardSuggestions,
+                            )
+                            RexSettingsInsetDivider()
                             RexToggleRow(
                                 title="Use joystick for arrows",
                                 subtitle=if(arrowJoystickEnabled) "Hold and slide; double-tap for arrow buttons" else "Tap for arrow buttons",

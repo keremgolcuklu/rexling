@@ -211,6 +211,14 @@ class TerminalView(context: Context) : View(context) {
         if(onDisplayFrame) invalidate() else postInvalidateOnAnimation()
     }
     var keyboardSuggestions: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                if (controlled && hasFocus()) {
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(this)
+                }
+            }
+        }
     /** The on-screen keyboard's Enter submits (CR) instead of inserting a newline (LF). */
     var imeEnterSubmits: Boolean = false
     var controlled: Boolean = false
@@ -1214,16 +1222,17 @@ class TerminalView(context: Context) : View(context) {
             private fun commitPending() {
                 if(!pendingCommit || batchDepth>0) {sync();return}
                 pendingCommit=false
-                val start=getComposingSpanStart(editor)
+                val start=if(!keyboardSuggestions) -1 else getComposingSpanStart(editor)
                 val end=if(start<0) editor.length else start
                 submit(editor.substring(0,end),if(start<0) android.text.Selection.getSelectionEnd(editor).coerceIn(0,end) else end)
                 if(!keyboardSuggestions || editor.length>8192 || editor.any {it<' '}) {
+                    BaseInputConnection.removeComposingSpans(editor)
                     editor.clear();android.text.Selection.setSelection(editor,0);imeLine.reset()
                 }
                 sync()
             }
             private fun edited() {
-                if(getComposingSpanStart(editor)<0) {pendingCommit=true;commitPending()} else sync()
+                if(!keyboardSuggestions || getComposingSpanStart(editor)<0) {pendingCommit=true;commitPending()} else sync()
             }
             override fun beginBatchEdit(): Boolean {if(!active()) return false;batchDepth++;return true}
             override fun endBatchEdit(): Boolean {if(!active()) return false;if(batchDepth>0) batchDepth--;commitPending();return batchDepth>0}

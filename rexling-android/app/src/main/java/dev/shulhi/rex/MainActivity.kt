@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
             LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight),
             LocalActivePaneHighlight provides model.activePaneHighlight,
             LocalFadeUnfocusedPanes provides model.fadeUnfocusedPanes,
+            LocalKeyboardSuggestions provides model.keyboardSuggestions,
         ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
                 key(model.activeServerId) {RexWorkspace(model,client)}
@@ -1063,7 +1064,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
             model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
-            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader,model.terminalLineHeight,model.preferGeneratedTitles,
+            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader,model.terminalLineHeight,model.preferGeneratedTitles,model.keyboardSuggestions,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1183,6 +1184,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 })
                 add(CommandPaletteItem("setting:prefer-generated-titles","Prefer Generated Titles","",CommandCategory.SETTINGS,ChromeIcon.EDIT,listOf("title","header","program","shell","name"),searchOnly=true,checked=model.preferGeneratedTitles) {
                     model.changePreferGeneratedTitles(!model.preferGeneratedTitles)
+                })
+                add(CommandPaletteItem("setting:keyboard-suggestions","Keyboard Suggestions & Autocorrect","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","autocorrect","suggestions","composing","ime","gboard"),searchOnly=true,checked=model.keyboardSuggestions) {
+                    model.changeKeyboardSuggestions(!model.keyboardSuggestions)
                 })
 
                 add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
@@ -1390,6 +1394,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalCursorShader=model.terminalCursorShader,onTerminalCursorShader=model::changeTerminalCursorShader,
         terminalLineHeight=model.terminalLineHeight,onTerminalLineHeight=model::changeTerminalLineHeight,
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
+        keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
         appearance=model.appearance,onAppearanceChange=model::changeAppearance,
         themes=model.themes,lightTheme=model.theme(false),darkTheme=model.theme(true),onThemeSelect=model::chooseTheme,
         initialPage=preferencesPage,onPageChange={preferencesPage=it},

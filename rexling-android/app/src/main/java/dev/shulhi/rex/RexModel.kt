@@ -336,6 +336,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var preferGeneratedTitles by mutableStateOf(preferences.getBoolean("prefer_generated_titles",false))
         private set
     internal fun changePreferGeneratedTitles(value: Boolean) {preferGeneratedTitles=value;preferences.edit {putBoolean("prefer_generated_titles",value)}}
+    internal var keyboardSuggestions by mutableStateOf(preferences.getBoolean("keyboard_suggestions",false))
+        private set
+    internal fun changeKeyboardSuggestions(value: Boolean) {keyboardSuggestions=value;preferences.edit {putBoolean("keyboard_suggestions",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))

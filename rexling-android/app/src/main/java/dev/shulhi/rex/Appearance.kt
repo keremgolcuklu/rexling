@@ -126,6 +126,7 @@ internal val LocalTerminalCursorOptions = androidx.compose.runtime.compositionLo
 internal val LocalTerminalLayoutOptions = androidx.compose.runtime.compositionLocalOf { TerminalLayoutOptions() }
 internal val LocalActivePaneHighlight = androidx.compose.runtime.compositionLocalOf { ActivePaneHighlight.ACCENT }
 internal val LocalFadeUnfocusedPanes = androidx.compose.runtime.compositionLocalOf { true }
+internal val LocalKeyboardSuggestions = androidx.compose.runtime.compositionLocalOf { false }
 
 internal class TerminalTextColors {
     private val adjustedColors = HashMap<Long, Int>()

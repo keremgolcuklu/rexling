@@ -58,6 +58,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
     val selectionOptions=LocalTerminalSelectionOptions.current
     val cursorOptions=LocalTerminalCursorOptions.current
     val layoutOptions=LocalTerminalLayoutOptions.current
+    val keyboardSuggestionsEnabled=LocalKeyboardSuggestions.current
     val backdrop=MaterialTheme.colorScheme.background
     val scope=rememberCoroutineScope()
     val keepAwake=LocalKeepScreenAwake.current
@@ -195,7 +196,7 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame
                                     view.interactive=center
-                                    view.keyboardSuggestions=programs[block.id]?.kind!=ProgramKind.NEOVIM
+                                    view.keyboardSuggestions=keyboardSuggestionsEnabled && programs[block.id]?.kind!=ProgramKind.NEOVIM
                                     view.imeEnterSubmits=imeEnterSubmits
                                     view.controlled=center && controlled && block.id==liveBlock
                                     view.imageInputTarget=imageTarget
