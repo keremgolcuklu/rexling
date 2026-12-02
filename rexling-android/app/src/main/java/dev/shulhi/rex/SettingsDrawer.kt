@@ -100,9 +100,20 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
             val shown=(1f-dragOffset/drawerHeight.coerceAtLeast(1)).coerceIn(0f,1f)
             drawRect(scrim.copy(alpha=scrim.alpha*progress.value*shown))
         }
+            .clickable(
+                interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
+                indication=null,
+                enabled=dismissEnabled && entered && !closing,
+                onClick=dismiss,
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).imePadding()) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface,LocalDrawerPull provides pull) {
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max=BottomSheetDefaults.SheetMaxWidth).fillMaxWidth()
+                    .clickable(
+                        interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
+                        indication=null,
+                        onClick={},
+                    )
                     .onSizeChanged {drawerHeight=it.height}
                     .graphicsLayer {translationY=size.height-progress.value*(size.height-dragOffset.coerceAtMost(size.height))}) {
                     content(dismiss)
