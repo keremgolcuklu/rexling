@@ -63,6 +63,9 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     val gap=with(density) {4.dp.toPx()}
     val configuration=LocalViewConfiguration.current
     val haptics=LocalHapticFeedback.current
+    val hostView=LocalView.current
+    val toolbarStyle=LocalKeyboardToolbarStyle.current
+    val keyHaptics by rememberUpdatedState(toolbarStyle.haptics)
     fun dismiss() {visible=false;highlighted=-1}
     fun closeFromTrigger() {dismiss();if(latched) toggle()}
     LaunchedEffect(enabled,gesture,shortcuts,inputKey) {dismiss();pressed=false;pager.scrollToPage(0)}
@@ -122,6 +125,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                             else if(opened) {if(visible && highlighted>=0) choose(highlighted)}
                             else if(!moved && change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()) {
                                 // Each tap toggles immediately; the second restores the first toggle.
+                                if(keyHaptics) hostView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                                 toggle()
                                 if(doubleTap && change.uptimeMillis-down.uptimeMillis<configuration.longPressTimeoutMillis) {
                                     visible=true;haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -135,8 +139,12 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                 } finally {timer?.cancel();pressed=false;if(!released || opened) dismiss()}
             }
         },contentAlignment=Alignment.Center) {
-        ChromeSymbol(ChromeIcon.CONTROL,Modifier.size(20.dp),
-            (if(selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f))
+        val keyColor=(if(selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f)
+        if(toolbarStyle.useSymbols) {
+            ChromeSymbol(ChromeIcon.CONTROL,Modifier.size(20.dp),keyColor)
+        } else {
+            Text("Ctrl",Modifier.padding(horizontal=5.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(selected) FontWeight.Bold else FontWeight.Medium,color=keyColor,maxLines=1)
+        }
         if(visible) Popup(popupPositionProvider=provider,onDismissRequest={dismiss()},
             properties=PopupProperties(focusable=false,dismissOnClickOutside=true)) {
             val popupView=LocalView.current.rootView

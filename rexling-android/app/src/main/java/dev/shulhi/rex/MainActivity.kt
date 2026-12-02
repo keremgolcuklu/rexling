@@ -127,6 +127,8 @@ class MainActivity : ComponentActivity() {
             LocalActivePaneHighlight provides model.activePaneHighlight,
             LocalFadeUnfocusedPanes provides model.fadeUnfocusedPanes,
             LocalKeyboardSuggestions provides model.keyboardSuggestions,
+            LocalOpenKeyboardManually provides model.openKeyboardManually,
+            LocalKeyboardToolbarStyle provides KeyboardToolbarStyleOptions(model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics),
         ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
                 key(model.activeServerId) {RexWorkspace(model,client)}
@@ -388,6 +390,25 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         else -> null
     }
     val paneObscured=homeOpen || menu || quickSwitcherOpen || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
+    val panesWithKeyboard=remember {mutableStateMapOf<String,Boolean>()}
+    val terminalVisibleNow=!paneObscured && !tabOverview && !composerOpen && !terminalSearchOpen
+    LaunchedEffect(chosen,keyboardVisible,terminalVisibleNow) {
+        if(terminalVisibleNow && chosen.isNotBlank()) {
+            panesWithKeyboard[chosen]=keyboardVisible
+        }
+    }
+    var prevChosenForIme by remember {mutableStateOf("")}
+    var prevHiddenForIme by remember {mutableStateOf(false)}
+    LaunchedEffect(chosen,terminalVisibleNow,model.keepKeyboardOpen,controlled) {
+        val switched=chosen.isNotBlank() && chosen!=prevChosenForIme
+        val returned=terminalVisibleNow && prevHiddenForIme
+        prevChosenForIme=chosen
+        prevHiddenForIme=!terminalVisibleNow
+        if(model.keepKeyboardOpen && terminalVisibleNow && (switched || returned) && panesWithKeyboard[chosen]==true && controlled && !keyboardVisible) {
+            kotlinx.coroutines.delay(60)
+            terminalView?.keyboard()
+        }
+    }
     val zoomed=window?.zoomed.orEmpty()
     val activityPaneIds=remember(chosen,tiles,floatingOverlay,zoomed) {activityPaneCandidates(chosen,tiles,floatingOverlay,zoomed)}
     val display=client.displayLayout.collectAsState()
@@ -1072,7 +1093,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
             model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
-            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader,model.terminalLineHeight,model.preferGeneratedTitles,model.keyboardSuggestions,
+            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader,model.terminalLineHeight,model.preferGeneratedTitles,model.keyboardSuggestions,model.keepKeyboardOpen,model.openKeyboardManually,model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1195,6 +1216,18 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 })
                 add(CommandPaletteItem("setting:keyboard-suggestions","Keyboard Suggestions & Autocorrect","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","autocorrect","suggestions","composing","ime","gboard"),searchOnly=true,checked=model.keyboardSuggestions) {
                     model.changeKeyboardSuggestions(!model.keyboardSuggestions)
+                })
+                add(CommandPaletteItem("setting:keep-keyboard-open","Keep Keyboard Open","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","reopen","persist","pane"),searchOnly=true,checked=model.keepKeyboardOpen) {
+                    model.changeKeepKeyboardOpen(!model.keepKeyboardOpen)
+                })
+                add(CommandPaletteItem("setting:open-keyboard-manually","Open Keyboard Manually","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","manual","tap","scroll"),searchOnly=true,checked=model.openKeyboardManually) {
+                    model.changeOpenKeyboardManually(!model.openKeyboardManually)
+                })
+                add(CommandPaletteItem("setting:toolbar-symbols","Key Bar: Use Symbols","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","toolbar","symbols","icons","labels"),searchOnly=true,checked=model.keyboardToolbarUseSymbols) {
+                    model.changeKeyboardToolbarUseSymbols(!model.keyboardToolbarUseSymbols)
+                })
+                add(CommandPaletteItem("setting:toolbar-haptics","Key Bar: Haptic Feedback","",CommandCategory.SETTINGS,ChromeIcon.KEYBOARD,listOf("keyboard","toolbar","haptic","vibration"),searchOnly=true,checked=model.keyboardToolbarHaptics) {
+                    model.changeKeyboardToolbarHaptics(!model.keyboardToolbarHaptics)
                 })
 
                 add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
@@ -1443,6 +1476,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalLineHeight=model.terminalLineHeight,onTerminalLineHeight=model::changeTerminalLineHeight,
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
+        keepKeyboardOpen=model.keepKeyboardOpen,onKeepKeyboardOpen=model::changeKeepKeyboardOpen,
+        openKeyboardManually=model.openKeyboardManually,onOpenKeyboardManually=model::changeOpenKeyboardManually,
+        keyboardToolbarUseSymbols=model.keyboardToolbarUseSymbols,onKeyboardToolbarUseSymbols=model::changeKeyboardToolbarUseSymbols,
+        keyboardToolbarHaptics=model.keyboardToolbarHaptics,onKeyboardToolbarHaptics=model::changeKeyboardToolbarHaptics,
         appearance=model.appearance,onAppearanceChange=model::changeAppearance,
         themes=model.themes,lightTheme=model.theme(false),darkTheme=model.theme(true),onThemeSelect=model::chooseTheme,
         initialPage=preferencesPage,onPageChange={preferencesPage=it},

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
@@ -1147,11 +1148,12 @@ internal val activityButtonDiameter=41.dp
                     }
                     // When <=6 keys fit, keep exact viewport width so pixel rounding never clips Esc.
                     // When >6 keys are pinned, allow smooth horizontal scrolling across all keys.
+                    val toolbarStyle=LocalKeyboardToolbarStyle.current
                     val groupModifier=if(scrollNeeded) Modifier.fillMaxHeight() else Modifier.width(visibleWidth).fillMaxHeight()
                     Row(groupModifier,horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
                         toolbar.forEach {entry->key(entry.id) {
                             val itemMod=if(scrollNeeded) {
-                                val minW=if(entry is ToolbarEntry.Builtin && entry.icon!=null) keyWidth else maxOf(keyWidth,48.dp)
+                                val minW=if(entry is ToolbarEntry.Builtin && entry.icon!=null && toolbarStyle.useSymbols) keyWidth else maxOf(keyWidth,48.dp)
                                 Modifier.widthIn(min=minW)
                             } else Modifier.weight(1f)
                             when(entry) {
@@ -1166,24 +1168,35 @@ internal val activityButtonDiameter=41.dp
                                 }
                                 is ToolbarEntry.Builtin -> when(val item=entry.key) {
                                     ToolbarKey.CONTROL->ControlDockKey(controlled,control,readable,itemMod,onControl,onControlShortcut,shortcutGesture,controlItems,inputKey)
-                                    ToolbarKey.ALT->DockKey("alt",controlled,alt,description="Alt",modifier=itemMod,icon=ChromeIcon.ALT,readable=readable,onClick=onAlt)
-                                    ToolbarKey.CMD->DockKey("cmd",controlled,cmd,description="Cmd",modifier=itemMod,icon=ChromeIcon.CMD,readable=readable,onClick=onCmd)
+                                    ToolbarKey.ALT->DockKey("Alt",controlled,alt,description="Alt",modifier=itemMod,icon=ChromeIcon.ALT.takeIf {toolbarStyle.useSymbols},readable=readable,onClick=onAlt)
+                                    ToolbarKey.CMD->DockKey("Cmd",controlled,cmd,description="Cmd",modifier=itemMod,icon=ChromeIcon.CMD.takeIf {toolbarStyle.useSymbols},readable=readable,onClick=onCmd)
                                     ToolbarKey.SHIFT->ShiftDockKey(controlled,shift,itemMod,onShift,onShiftPress,onShiftRelease,readable=readable)
                                     ToolbarKey.ARROWS->ArrowJoystickDockKey(controlled,itemMod,onKey,readable,inputKey,keyboardVisible,arrowJoystickEnabled,onPrompt)
-                                    ToolbarKey.PASTE->DockKey("paste",controlled && onPaste!=null,description="Paste",modifier=itemMod,icon=ChromeIcon.PASTE,readable=readable) {onPaste?.invoke()}
-                                    ToolbarKey.ENTER->DockKey(enterAction.label,controlled,modifier=itemMod,icon=enterAction.icon,readable=readable) {
+                                    ToolbarKey.PASTE->DockKey("Paste",controlled && onPaste!=null,description="Paste",modifier=itemMod,icon=ChromeIcon.PASTE.takeIf {toolbarStyle.useSymbols},readable=readable) {onPaste?.invoke()}
+                                    ToolbarKey.ENTER->DockKey(
+                                        when(enterAction) {ToolbarEnterAction.NEWLINE->"NL";ToolbarEnterAction.SEND->"Send";ToolbarEnterAction.ENTER->"Enter"},
+                                        controlled,description=enterAction.label,modifier=itemMod,icon=enterAction.icon.takeIf {toolbarStyle.useSymbols},readable=readable,
+                                    ) {
                                         onEnter(enterAction)
                                     }
-                                    ToolbarKey.SHIFT_ENTER->DockKey("⇧↵",controlled,description="Shift+Enter",modifier=itemMod,readable=readable) {
+                                    ToolbarKey.SHIFT_ENTER->DockKey(if(toolbarStyle.useSymbols) "⇧↵" else "S+Ent",controlled,description="Shift+Enter",modifier=itemMod,readable=readable) {
                                         onPinnedCombo(ToolbarEntry.PinnedCombo("⇧↵","enter",shift=true))
                                     }
-                                    ToolbarKey.SHIFT_TAB->DockKey("⇧⇥",controlled,description="Shift+Tab",modifier=itemMod,readable=readable) {
+                                    ToolbarKey.SHIFT_TAB->DockKey(if(toolbarStyle.useSymbols) "⇧⇥" else "S+Tab",controlled,description="Shift+Tab",modifier=itemMod,readable=readable) {
                                         onPinnedCombo(ToolbarEntry.PinnedCombo("⇧⇥","tab",shift=true))
                                     }
-                                    else->DockKey(item.label,controlled,description=if(item==ToolbarKey.TAB) "Tab key" else item.label,
-                                        modifier=itemMod,icon=item.icon,readable=readable,
-                                        repeat=item in listOf(ToolbarKey.BACKSPACE,ToolbarKey.DELETE,ToolbarKey.UP,ToolbarKey.DOWN,ToolbarKey.LEFT,ToolbarKey.RIGHT),inputKey=inputKey) {
-                                        if(item.controlLetter.isNotBlank()) onControlShortcut(item.controlLetter) else onKey(item.terminal)
+                                    else-> {
+                                        val shortLabel=when(item) {
+                                            ToolbarKey.ESCAPE->"Esc"
+                                            ToolbarKey.BACKSPACE->"Bksp"
+                                            else->item.label
+                                        }
+                                        val showIcon=item.icon!=null && (toolbarStyle.useSymbols || item in listOf(ToolbarKey.UP,ToolbarKey.DOWN,ToolbarKey.LEFT,ToolbarKey.RIGHT))
+                                        DockKey(shortLabel,controlled,description=if(item==ToolbarKey.TAB) "Tab key" else item.label,
+                                            modifier=itemMod,icon=item.icon.takeIf {showIcon},readable=readable,
+                                            repeat=item in listOf(ToolbarKey.BACKSPACE,ToolbarKey.DELETE,ToolbarKey.UP,ToolbarKey.DOWN,ToolbarKey.LEFT,ToolbarKey.RIGHT),inputKey=inputKey) {
+                                            if(item.controlLetter.isNotBlank()) onControlShortcut(item.controlLetter) else onKey(item.terminal)
+                                        }
                                     }
                                 }
                             }
@@ -1229,19 +1242,28 @@ internal val activityButtonDiameter=41.dp
 }
 
 @Composable private fun DockKey(label: String,enabled: Boolean,active: Boolean=false,description: String=label,modifier: Modifier=Modifier.width(if(label=="ctrl") 47.dp else 40.dp),icon: ChromeIcon?=null,readable: Boolean=enabled,repeat: Boolean=false,inputKey: String="",onClick: ()->Unit) {
+    val hostView=LocalView.current
+    val hapticsEnabled=LocalKeyboardToolbarStyle.current.haptics
+    val fire: ()->Unit={
+        if(hapticsEnabled) hostView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        onClick()
+    }
     Box(modifier.fillMaxHeight().clip(RoundedCornerShape(999.dp))
         .background(if(active) MaterialTheme.colorScheme.primary else Color.Transparent)
         .semantics(mergeDescendants=true) {contentDescription=description;selected=active}
-        .then(if(repeat) Modifier.repeatKey(enabled,inputKey,onKey=onClick) else Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)),contentAlignment=Alignment.Center) {
+        .then(if(repeat) Modifier.repeatKey(enabled,inputKey,onKey=fire) else Modifier.clickable(enabled=enabled,role=Role.Button,onClick=fire)),contentAlignment=Alignment.Center) {
         val color=(if(active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f)
         if(icon!=null) ChromeSymbol(icon,Modifier.size(19.dp),color)
-        else Text(label,Modifier.padding(horizontal=5.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Normal,color=color,letterSpacing=0.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        else Text(label,Modifier.padding(horizontal=5.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Medium,color=color,letterSpacing=0.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 
 
 @Composable private fun ShiftDockKey(enabled: Boolean,active: Boolean,modifier: Modifier,
     onToggle: ()->Unit,onPress: ()->Unit,onRelease: (Boolean)->Unit,readable: Boolean=enabled) {
+    val hostView=LocalView.current
+    val toolbarStyle=LocalKeyboardToolbarStyle.current
+    val hapticsEnabled by rememberUpdatedState(toolbarStyle.haptics)
     val press by rememberUpdatedState(onPress)
     val release by rememberUpdatedState(onRelease)
     Box(modifier.fillMaxHeight().clip(RoundedCornerShape(999.dp))
@@ -1256,6 +1278,7 @@ internal val activityButtonDiameter=41.dp
             awaitEachGesture {
                 val down=awaitFirstDown(requireUnconsumed=false)
                 if(down.isConsumed) return@awaitEachGesture
+                if(hapticsEnabled) hostView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 press()
                 var cancelled=true
                 try {
@@ -1276,7 +1299,11 @@ internal val activityButtonDiameter=41.dp
                 } finally {release(cancelled)}
             }
         },contentAlignment=Alignment.Center) {
-        ChromeSymbol(ChromeIcon.SHIFT,Modifier.size(20.dp),
-            (if(active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f))
+        val keyColor=(if(active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).copy(alpha=if(readable) 1f else .38f)
+        if(toolbarStyle.useSymbols) {
+            ChromeSymbol(ChromeIcon.SHIFT,Modifier.size(20.dp),keyColor)
+        } else {
+            Text("Shift",Modifier.padding(horizontal=5.dp),fontFamily=MonoUi,fontSize=11.sp,fontWeight=if(active) FontWeight.Bold else FontWeight.Medium,color=keyColor,maxLines=1)
+        }
     }
 }

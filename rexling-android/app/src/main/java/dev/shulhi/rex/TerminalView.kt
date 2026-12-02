@@ -219,6 +219,8 @@ class TerminalView(context: Context) : View(context) {
                 }
             }
         }
+    /** When true, tapping the terminal never opens the soft keyboard automatically. */
+    var openKeyboardManually: Boolean = false
     /** The on-screen keyboard's Enter submits (CR) instead of inserting a newline (LF). */
     var imeEnterSubmits: Boolean = false
     var controlled: Boolean = false
@@ -921,9 +923,9 @@ class TerminalView(context: Context) : View(context) {
         val cursorMove=input?.let {TerminalCursorTap.plan(it,col,row,allowHiddenCursorInput)}
         val promptTap=input!=null && (input.isSemanticInputRow(row) || cursorMove?.inInputBox==true ||
             cursorTap && !input.hasSemanticPrompt && !input.mouseTracking && !input.alternateScreen)
-        if(!controlled) onActivate(promptTap || cursorTap && allowHiddenCursorInput)
+        if(!controlled) onActivate(!openKeyboardManually && (promptTap || cursorTap && allowHiddenCursorInput))
         else {
-            if(promptTap) keyboard()
+            if(promptTap && !openKeyboardManually) keyboard()
             else if(cursorTap) onCursorTap()
             if(cursorMove!=null && cursorMove.sequence.isNotEmpty()) onInput(cursorMove.sequence)
         }
@@ -1161,8 +1163,8 @@ class TerminalView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         if(!interactive) onFocusTap?.invoke()
-        else if(controlled) keyboard()
-        else onActivate(true)
+        else if(controlled) { if(!openKeyboardManually) keyboard() }
+        else onActivate(!openKeyboardManually)
         return true
     }
     override fun onCheckIsTextEditor() = controlled

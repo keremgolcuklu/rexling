@@ -339,6 +339,18 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var keyboardSuggestions by mutableStateOf(preferences.getBoolean("keyboard_suggestions",false))
         private set
     internal fun changeKeyboardSuggestions(value: Boolean) {keyboardSuggestions=value;preferences.edit {putBoolean("keyboard_suggestions",value)}}
+    internal var keepKeyboardOpen by mutableStateOf(preferences.getBoolean("keep_keyboard_open",false))
+        private set
+    internal fun changeKeepKeyboardOpen(value: Boolean) {keepKeyboardOpen=value;preferences.edit {putBoolean("keep_keyboard_open",value)}}
+    internal var openKeyboardManually by mutableStateOf(preferences.getBoolean("open_keyboard_manually",false))
+        private set
+    internal fun changeOpenKeyboardManually(value: Boolean) {openKeyboardManually=value;preferences.edit {putBoolean("open_keyboard_manually",value)}}
+    internal var keyboardToolbarUseSymbols by mutableStateOf(preferences.getBoolean("keyboard_toolbar_use_symbols",true))
+        private set
+    internal fun changeKeyboardToolbarUseSymbols(value: Boolean) {keyboardToolbarUseSymbols=value;preferences.edit {putBoolean("keyboard_toolbar_use_symbols",value)}}
+    internal var keyboardToolbarHaptics by mutableStateOf(preferences.getBoolean("keyboard_toolbar_haptics",true))
+        private set
+    internal fun changeKeyboardToolbarHaptics(value: Boolean) {keyboardToolbarHaptics=value;preferences.edit {putBoolean("keyboard_toolbar_haptics",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))

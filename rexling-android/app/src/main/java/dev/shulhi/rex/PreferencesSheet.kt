@@ -263,6 +263,10 @@ private fun <T> RexSegmentRow(
     terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
+    keepKeyboardOpen: Boolean=false,onKeepKeyboardOpen: (Boolean)->Unit={},
+    openKeyboardManually: Boolean=false,onOpenKeyboardManually: (Boolean)->Unit={},
+    keyboardToolbarUseSymbols: Boolean=true,onKeyboardToolbarUseSymbols: (Boolean)->Unit={},
+    keyboardToolbarHaptics: Boolean=true,onKeyboardToolbarHaptics: (Boolean)->Unit={},
     appearance: Appearance=Appearance.SYSTEM,onAppearanceChange: (Appearance)->Unit={},
     themes: List<AppTheme> = emptyList(),lightTheme: AppTheme?=null,darkTheme: AppTheme?=null,onThemeSelect: (String)->Unit={},
     initialPage: SettingsPage?=null,onPageChange: (SettingsPage?)->Unit={},
@@ -668,6 +672,20 @@ private fun <T> RexSegmentRow(
                             SettingsRow("Keyboard toolbar","Customize buttons, Cmd key, and pinned shortcuts",SettingsGlyph.COMMAND,onToolbar)
                             RexSettingsInsetDivider()
                             RexToggleRow(
+                                title="Use symbols",
+                                subtitle="Show ⌃ ⌥ ⇧ ⇥ ⎋ icons on the key bar instead of text labels.",
+                                checked=keyboardToolbarUseSymbols,
+                                onCheckedChange=onKeyboardToolbarUseSymbols,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Haptic feedback",
+                                subtitle="Vibrate softly when tapping keys on the toolbar.",
+                                checked=keyboardToolbarHaptics,
+                                onCheckedChange=onKeyboardToolbarHaptics,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
                                 title="Show toolbar only with keyboard",
                                 subtitle="Hide the key row when the keyboard closes.",
                                 checked=toolbarWithKeyboardOnly,
@@ -689,6 +707,20 @@ private fun <T> RexSegmentRow(
                                 subtitle="When off, every character is sent to the terminal immediately without waiting for Space.",
                                 checked=keyboardSuggestions,
                                 onCheckedChange=onKeyboardSuggestions,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Keep keyboard open",
+                                subtitle="Reopens the keyboard when you return to a terminal that had it open.",
+                                checked=keepKeyboardOpen,
+                                onCheckedChange=onKeepKeyboardOpen,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Open keyboard manually",
+                                subtitle="Do not open the keyboard on tap; use the toolbar keyboard button instead.",
+                                checked=openKeyboardManually,
+                                onCheckedChange=onOpenKeyboardManually,
                             )
                             RexSettingsInsetDivider()
                             RexToggleRow(
