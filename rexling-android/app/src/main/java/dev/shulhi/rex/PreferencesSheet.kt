@@ -153,7 +153,7 @@ private fun RexSettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun RexSettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun RexSettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             title.uppercase(),
@@ -175,7 +175,7 @@ private fun RexSettingsDivider() {
 }
 
 @Composable
-private fun RexSettingsInsetDivider() {
+internal fun RexSettingsInsetDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
         thickness = 0.5.dp,
@@ -267,6 +267,7 @@ private fun <T> RexSegmentRow(
     terminalSmoothScrolling: Boolean=true,onTerminalSmoothScrolling: (Boolean)->Unit={},
     matchProgramBackgrounds: Boolean=false,onMatchProgramBackgrounds: (Boolean)->Unit={},
     floatingNetworkDiagnostics: Boolean=false,onFloatingNetworkDiagnostics: (Boolean)->Unit={},
+    appIcon: AppIconOption=AppIconOption.DEFAULT,onAppIcon: (AppIconOption)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
     keepKeyboardOpen: Boolean=false,onKeepKeyboardOpen: (Boolean)->Unit={},
@@ -960,6 +961,7 @@ private fun <T> RexSegmentRow(
                     }
 
                     SettingsPage.GENERAL -> {
+                        AppIconSection(selected=appIcon,onSelect=onAppIcon)
                         RexSettingsSection("Power") {
                             Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                 Text("Keep screen awake",style=SettingsType.row,color=colors.onSurface)

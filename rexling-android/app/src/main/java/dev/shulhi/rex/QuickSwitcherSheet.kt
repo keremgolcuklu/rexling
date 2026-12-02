@@ -50,6 +50,18 @@ internal enum class QuickSwitchScope(val label: String, val kind: QuickSwitchKin
     SETTINGS("Settings", QuickSwitchKind.SETTING, ','),
 }
 
+internal fun formatIdleStatus(working: Boolean, lastActiveMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
+    if (working) return "Working"
+    val last = lastActiveMs ?: return ""
+    val elapsedSec = ((nowMs - last) / 1000L).coerceAtLeast(0L)
+    return when {
+        elapsedSec < 60L -> "Idle now"
+        elapsedSec < 3600L -> "Idle ${elapsedSec / 60L}m"
+        elapsedSec < 86400L -> "Idle ${elapsedSec / 3600L}h"
+        else -> "Idle ${elapsedSec / 86400L}d"
+    }
+}
+
 internal data class QuickSwitchItem(
     val id: String,
     val kind: QuickSwitchKind,
@@ -57,6 +69,7 @@ internal data class QuickSwitchItem(
     val subtitle: String = "",
     val keywords: List<String> = emptyList(),
     val shortcut: String = "",
+    val statusText: String = "",
     val program: ProgramIdentity? = null,
     val serverIcon: ServerIcon? = null,
     val chromeIcon: ChromeIcon = ChromeIcon.SEARCH,
@@ -478,6 +491,16 @@ private fun quickHighlight(text: String, query: String, accent: Color): Annotate
             }
         }
 
+        if (item.statusText.isNotBlank()) {
+            Text(
+                item.statusText,
+                fontFamily = MonoUi,
+                fontSize = 10.sp,
+                color = if (item.isWorking) Color(0xFFF59E0B) else colors.onSurfaceVariant.copy(alpha = 0.78f),
+                maxLines = 1,
+            )
+        }
+
         if (item.isCurrent) {
             Text(
                 "Active",
@@ -535,6 +558,8 @@ internal fun buildQuickSwitchItems(
     workingBlocks: Set<String>,
     unreadPanes: Set<String>,
     unreadTabs: Set<String>,
+    paneLastActiveMs: Map<String, Long> = emptyMap(),
+    nowMs: Long = System.currentTimeMillis(),
     preferGeneratedTitles: Boolean,
     sessionTargets: List<SessionTarget>,
     currentSessionKey: String,
@@ -578,6 +603,7 @@ internal fun buildQuickSwitchItems(
                         "terminal",
                     ).filter { it.isNotBlank() },
                     program = program,
+                    statusText = formatIdleStatus(block.id in workingBlocks, paneLastActiveMs[block.id], nowMs),
                     isCurrent = tab.id == activeWindowId && block.id == activeBlockId,
                     isWorking = block.id in workingBlocks,
                     isUnread = block.id in unreadPanes,

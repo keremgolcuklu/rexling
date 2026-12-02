@@ -154,4 +154,15 @@ class QuickSwitcherTest {
         assertTrue(built.any { it.id == "qs:cmd:setting:cursor-shader" && it.kind == QuickSwitchKind.SETTING && it.searchOnly })
         assertTrue(built.any { it.id == "qs:cmd:theme:tokyo" && it.kind == QuickSwitchKind.SETTING && it.searchOnly })
     }
+
+    @Test
+    fun formatIdleStatusFormatsWorkingAndRelativeIdleDurations() {
+        val now = 1_000_000_000L
+        assertEquals("Working", formatIdleStatus(working = true, lastActiveMs = now - 5_000L, nowMs = now))
+        assertEquals("", formatIdleStatus(working = false, lastActiveMs = null, nowMs = now))
+        assertEquals("Idle now", formatIdleStatus(working = false, lastActiveMs = now - 20_000L, nowMs = now))
+        assertEquals("Idle 12m", formatIdleStatus(working = false, lastActiveMs = now - 12 * 60_000L, nowMs = now))
+        assertEquals("Idle 3h", formatIdleStatus(working = false, lastActiveMs = now - 3 * 3_600_000L, nowMs = now))
+        assertEquals("Idle 2d", formatIdleStatus(working = false, lastActiveMs = now - 2 * 86_400_000L, nowMs = now))
+    }
 }

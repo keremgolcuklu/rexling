@@ -351,6 +351,14 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var floatingNetworkDiagnostics by mutableStateOf(preferences.getBoolean("floating_network_diagnostics",false))
         private set
     internal fun changeFloatingNetworkDiagnostics(value: Boolean) {floatingNetworkDiagnostics=value;preferences.edit {putBoolean("floating_network_diagnostics",value)}}
+    internal var appIcon by mutableStateOf(AppIconOption.fromKey(preferences.getString("app_icon",null)))
+        private set
+    internal fun changeAppIcon(context: android.content.Context,value: AppIconOption) {
+        if(appIcon==value) return
+        appIcon=value
+        preferences.edit {putString("app_icon",value.key)}
+        AppIconManager.apply(context,value)
+    }
     internal var preferGeneratedTitles by mutableStateOf(preferences.getBoolean("prefer_generated_titles",false))
         private set
     internal fun changePreferGeneratedTitles(value: Boolean) {preferGeneratedTitles=value;preferences.edit {putBoolean("prefer_generated_titles",value)}}

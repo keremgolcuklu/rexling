@@ -54,6 +54,8 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
     onRenameTab: (String,String)->Boolean={_,_->false},onRenamePane: (String,String,String)->Boolean={_,_,_->false},
     onFloatPane: (String,String)->Boolean={_,_->false},onDockPane: (String,String,String,PaneSplit)->Boolean={_,_,_,_->false},error: String="",hazeState: dev.chrisbanes.haze.HazeState?=null,
     sessions: SwitcherSessions?=null,openSessions: Boolean=false,
+    workingBlocks: Set<String> = emptySet(),
+    paneLastActiveMs: Map<String,Long> = emptyMap(),
 ) {
     var rename by remember(reorderKey) {mutableStateOf<TerminalRenameTarget?>(null)}
     var dock by remember(reorderKey) {mutableStateOf<Pair<String,String>?>(null)}
@@ -320,7 +322,8 @@ private enum class SwitcherPage(val label: String) { SESSIONS("Sessions"), TABS(
                                 val program=programs[block.id] ?: ProgramIdentity.Loading
                                 val title=program.paneTitle(block.label,titles[block.id].orEmpty())
                                 val placement=placements[block.id]
-                                val subtitle=listOfNotNull(if(placement?.floating==true) "Floating" else null,directories[block.id].orEmpty().ifBlank {program.label}).joinToString(" · ")
+                                val idleStatus=formatIdleStatus(block.id in workingBlocks,paneLastActiveMs[block.id])
+                                val subtitle=listOfNotNull(if(placement?.floating==true) "Floating" else null,idleStatus.takeIf {it.isNotBlank()},directories[block.id].orEmpty().ifBlank {program.label}).joinToString(" · ")
                                 SwitcherItem(title,subtitle,listOf(program),0,block.id==selectedBlock,
                                     "Pane $title",enabled,enabled,{
                                         if(revealedRow==block.id) reveal(block.id,false) else onPane(block.id)

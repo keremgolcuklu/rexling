@@ -390,6 +390,13 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         else -> null
     }
     val paneObscured=homeOpen || menu || quickSwitcherOpen || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
+    val paneLastActiveMs=remember {mutableStateMapOf<String,Long>()}
+    LaunchedEffect(chosen,state.workingBlocks,state.titles,windows) {
+        val now=System.currentTimeMillis()
+        if(chosen.isNotBlank()) paneLastActiveMs[chosen]=now
+        state.workingBlocks.forEach {id->paneLastActiveMs[id]=now}
+        windows.forEach {w->w.blocks.forEach {b->if(b.id !in paneLastActiveMs) paneLastActiveMs[b.id]=now}}
+    }
     val panesWithKeyboard=remember {mutableStateMapOf<String,Boolean>()}
     val terminalVisibleNow=!paneObscured && !tabOverview && !composerOpen && !terminalSearchOpen
     var suppressImeRecordUntil by remember {mutableLongStateOf(0L)}
@@ -1446,6 +1453,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                     workingBlocks=state.workingBlocks,
                     unreadPanes=activityBadges.panes.keys,
                     unreadTabs=activityBadges.tabs.keys,
+                    paneLastActiveMs=paneLastActiveMs.toMap(),
                     preferGeneratedTitles=model.preferGeneratedTitles,
                     sessionTargets=model.sessionTargets,
                     currentSessionKey=currentSessionKey,
@@ -1529,6 +1537,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalSmoothScrolling=model.terminalSmoothScrolling,onTerminalSmoothScrolling=model::changeTerminalSmoothScrolling,
         matchProgramBackgrounds=model.matchProgramBackgrounds,onMatchProgramBackgrounds=model::changeMatchProgramBackgrounds,
         floatingNetworkDiagnostics=model.floatingNetworkDiagnostics,onFloatingNetworkDiagnostics=model::changeFloatingNetworkDiagnostics,
+        appIcon=model.appIcon,onAppIcon={model.changeAppIcon(context,it)},
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
         keepKeyboardOpen=model.keepKeyboardOpen,onKeepKeyboardOpen=model::changeKeepKeyboardOpen,
@@ -1658,7 +1667,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                         model.openCatalogPane(target).also {opened->if(opened) picker=""}
                     }
                 })
-        },openSessions=picker=="sessions")
+        },openSessions=picker=="sessions",workingBlocks=state.workingBlocks,paneLastActiveMs=paneLastActiveMs.toMap())
     dockFloatingPane?.let {id->
         if(window!=null && window.layout.any {it.id==id && it.floating && !it.minimized}) {
             DockPaneSheet(window,state.programs,state.titles,ready,workspaceHaze,
