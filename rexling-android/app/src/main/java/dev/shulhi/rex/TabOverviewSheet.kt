@@ -201,8 +201,8 @@ internal object TabOverviewLayout {
                             ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), colors.onSurface)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.width(42.dp).height(36.dp), contentAlignment = Alignment.Center) {
-                            ProgramStack(activePrograms, activePaneIndex, framed = true, fixedSlot = true)
+                        Box(Modifier.wrapContentWidth().height(38.dp), contentAlignment = Alignment.Center) {
+                            ProgramStack(activePrograms, activePaneIndex, framed = true, fixedSlot = false)
                         }
                         Spacer(Modifier.width(8.dp))
                         val titleHeight = with(LocalDensity.current) { SettingsType.paneTitle.lineHeight.toDp() }
