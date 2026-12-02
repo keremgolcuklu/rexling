@@ -1,6 +1,7 @@
 package dev.shulhi.rex
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +20,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
@@ -51,10 +54,8 @@ import kotlin.math.roundToInt
                 ) {
                     SettingsSection("Color scheme") {
                         Box(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp)) {
-                            PreferenceSegments(
-                                options=Appearance.entries,
+                            AppearancePhonePicker(
                                 selected=appearance,
-                                label={when(it){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"}},
                                 onSelect=onAppearance,
                             )
                         }
@@ -160,66 +161,92 @@ import kotlin.math.roundToInt
     val palette=theme.terminal
     val colors=MaterialTheme.colorScheme
     val shape=RoundedCornerShape(16.dp)
+    val bg=Color(palette.background)
+    val fg=Color(palette.foreground)
+    val accent=Color(palette.accent)
     Column(
         Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants=true) {contentDescription="Theme ${theme.name}";selected=active;role=Role.RadioButton}
             .clickable(onClick=onClick),
+        horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(82.dp)
+                .height(92.dp)
                 .clip(shape)
-                .background(Color(palette.background))
+                .background(bg)
                 .border(
-                    width=if(active) 2.dp else 1.dp,
-                    color=if(active) colors.primary else Color(palette.foreground).copy(alpha=.18f),
+                    width=if(active) 2.5.dp else 1.dp,
+                    color=if(active) colors.primary else fg.copy(alpha=.16f),
                     shape=shape,
                 )
-                .padding(11.dp),
+                .padding(horizontal=12.dp,vertical=10.dp),
         ) {
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.SpaceBetween) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    horizontalArrangement=Arrangement.SpaceBetween,
                 ) {
                     Text(
                         "Aa",
                         fontFamily=MonoUi,
-                        fontSize=19.sp,
-                        fontWeight=FontWeight.Bold,
-                        color=Color(palette.foreground),
+                        fontSize=22.sp,
+                        fontWeight=FontWeight.Medium,
+                        color=fg,
                     )
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.fillMaxWidth(0.75f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(palette.ansi[4])))
-                        Box(Modifier.fillMaxWidth(0.50f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(palette.foreground).copy(alpha=0.35f)))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    for(i in listOf(1,2,3,4,5,6)) {
+                    Row(
+                        verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(7.dp),
+                    ) {
                         Box(
                             Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color(palette.ansi[i])),
-                        )
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(accent.copy(alpha=if(palette.dark) 0.24f else 0.14f))
+                                .padding(horizontal=7.dp,vertical=4.dp),
+                            contentAlignment=Alignment.Center,
+                        ) {
+                            Text(
+                                "~/",
+                                fontFamily=MonoUi,
+                                fontSize=13.sp,
+                                fontWeight=FontWeight.SemiBold,
+                                color=fg,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(15.dp,26.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(accent),
+                            contentAlignment=Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(bottom=3.dp)
+                                    .size(7.dp,1.5.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(Color(palette.cursorText).copy(alpha=0.85f)),
+                            )
+                        }
                     }
                 }
-            }
-            if(active) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary),
-                    contentAlignment=Alignment.Center,
-                ) {
-                    ChromeSymbol(ChromeIcon.CHECK,Modifier.size(12.dp),colors.onPrimary)
+                // 8 overlapping circular ANSI palette dots (Rex iOS style)
+                Box(Modifier.fillMaxWidth().height(18.dp),contentAlignment=Alignment.CenterStart) {
+                    for(i in 0 until 8) {
+                        val dotColor=Color(palette.ansi.getOrElse(i) {palette.foreground})
+                        Box(
+                            Modifier
+                                .offset(x=(i*15).dp)
+                                .size(17.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .border(1.25.dp,bg,CircleShape),
+                        )
+                    }
                 }
             }
         }
@@ -228,7 +255,7 @@ import kotlin.math.roundToInt
             Modifier.padding(horizontal=4.dp),
             fontSize=12.sp,
             fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal,
-            color=if(active) colors.primary else colors.onSurface,
+            color=if(active) colors.primary else colors.onSurfaceVariant,
             maxLines=1,
             overflow=TextOverflow.Ellipsis,
         )
@@ -237,10 +264,150 @@ import kotlin.math.roundToInt
 
 @Composable internal fun ThemeSwatch(theme: AppTheme) {
     val palette=theme.terminal
-    Column(Modifier.size(64.dp,42.dp).clip(RoundedCornerShape(9.dp)).background(Color(palette.background))
-        .border(1.dp,Color(palette.foreground).copy(alpha=.15f),RoundedCornerShape(9.dp)).padding(7.dp),verticalArrangement=Arrangement.SpaceBetween) {
-        Text("❯ Aa",fontFamily=MonoUi,fontSize=11.sp,color=Color(palette.foreground),lineHeight=12.sp)
-        Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {for(i in listOf(1,2,3,4,5)) Box(Modifier.size(7.dp,3.dp).background(Color(palette.ansi[i]),RoundedCornerShape(1.dp)))}
+    val bg=Color(palette.background)
+    val fg=Color(palette.foreground)
+    val accent=Color(palette.accent)
+    val shape=RoundedCornerShape(11.dp)
+    Column(
+        Modifier
+            .size(92.dp,56.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp,fg.copy(alpha=.16f),shape)
+            .padding(horizontal=8.dp,vertical=6.dp),
+        verticalArrangement=Arrangement.SpaceBetween,
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.SpaceBetween,
+        ) {
+            Text("Aa",fontFamily=MonoUi,fontSize=14.sp,fontWeight=FontWeight.Medium,color=fg,lineHeight=15.sp)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(accent.copy(alpha=if(palette.dark) 0.24f else 0.14f))
+                        .padding(horizontal=4.dp,vertical=1.dp),
+                ) {
+                    Text("~/",fontFamily=MonoUi,fontSize=9.sp,fontWeight=FontWeight.SemiBold,color=fg)
+                }
+                Box(Modifier.size(8.dp,15.dp).clip(RoundedCornerShape(3.dp)).background(accent))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(11.dp),contentAlignment=Alignment.CenterStart) {
+            for(i in 0 until 8) {
+                val dotColor=Color(palette.ansi.getOrElse(i) {palette.foreground})
+                Box(
+                    Modifier
+                        .offset(x=(i*9).dp)
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(1.dp,bg,CircleShape),
+                )
+            }
+        }
+    }
+}
+
+/** Rex iOS-style 3-card visual phone mockup selector for Auto / Light / Dark appearance. */
+@Composable internal fun AppearancePhonePicker(
+    selected: Appearance,
+    onSelect: (Appearance) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors=MaterialTheme.colorScheme
+    val cards=listOf(
+        Triple(Appearance.SYSTEM,"Auto",0),
+        Triple(Appearance.LIGHT,"Light",1),
+        Triple(Appearance.DARK,"Dark",2),
+    )
+    Row(modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        cards.forEach {(option,label,mode)->
+            val active=option==selected
+            val cardShape=RoundedCornerShape(16.dp)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants=true) {contentDescription="Appearance $label";this.selected=active;role=Role.RadioButton}
+                    .clickable {onSelect(option)},
+                horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(cardShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFCBB8A2),Color(0xFF9C856F),Color(0xFF7B6554)),
+                            ),
+                        )
+                        .border(
+                            width=if(active) 2.5.dp else 0.75.dp,
+                            color=if(active) colors.primary else colors.outlineVariant.copy(alpha=0.4f),
+                            shape=cardShape,
+                        )
+                        .padding(horizontal=14.dp,vertical=9.dp),
+                    contentAlignment=Alignment.Center,
+                ) {
+                    val phoneShape=RoundedCornerShape(12.dp)
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(phoneShape)
+                            .border(2.dp,Color(0xFF1A1D24),phoneShape),
+                    ) {
+                        when(mode) {
+                            1 -> Box(Modifier.fillMaxSize().background(Color(0xFFFAFAFC)))
+                            2 -> Box(Modifier.fillMaxSize().background(Color(0xFF141820)))
+                            else -> Canvas(Modifier.fillMaxSize()) {
+                                drawRect(Color(0xFFFAFAFC))
+                                val darkHalf=Path().apply {
+                                    moveTo(size.width*0.62f,0f)
+                                    lineTo(size.width,0f)
+                                    lineTo(size.width,size.height)
+                                    lineTo(size.width*0.36f,size.height)
+                                    close()
+                                }
+                                drawPath(darkHalf,Color(0xFF141820))
+                            }
+                        }
+                        // Dynamic island / top pill
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top=5.dp)
+                                .size(18.dp,4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF111318)),
+                        )
+                        // Mini bottom capsule preview
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom=6.dp,start=6.dp,end=6.dp)
+                                .fillMaxWidth(),
+                            horizontalArrangement=Arrangement.SpaceBetween,
+                            verticalAlignment=Alignment.CenterVertically,
+                        ) {
+                            val chipColor=if(mode==2) Color.White.copy(alpha=0.14f) else Color.Black.copy(alpha=0.10f)
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(chipColor))
+                            Box(Modifier.weight(1f).padding(horizontal=3.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(chipColor))
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(chipColor))
+                        }
+                    }
+                }
+                Text(
+                    label,
+                    fontSize=12.sp,
+                    fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal,
+                    color=if(active) colors.onSurface else colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

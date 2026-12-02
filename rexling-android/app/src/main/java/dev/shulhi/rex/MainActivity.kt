@@ -1538,6 +1538,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         matchProgramBackgrounds=model.matchProgramBackgrounds,onMatchProgramBackgrounds=model::changeMatchProgramBackgrounds,
         floatingNetworkDiagnostics=model.floatingNetworkDiagnostics,onFloatingNetworkDiagnostics=model::changeFloatingNetworkDiagnostics,
         appIcon=model.appIcon,onAppIcon={model.changeAppIcon(context,it)},
+        fontSize=fontSize,onFontSizeChange={model.changeFontSize(tabWidth.first,it)},
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
         keepKeyboardOpen=model.keepKeyboardOpen,onKeepKeyboardOpen=model::changeKeepKeyboardOpen,

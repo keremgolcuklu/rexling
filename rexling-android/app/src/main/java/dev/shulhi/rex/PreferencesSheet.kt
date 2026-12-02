@@ -268,6 +268,7 @@ private fun <T> RexSegmentRow(
     matchProgramBackgrounds: Boolean=false,onMatchProgramBackgrounds: (Boolean)->Unit={},
     floatingNetworkDiagnostics: Boolean=false,onFloatingNetworkDiagnostics: (Boolean)->Unit={},
     appIcon: AppIconOption=AppIconOption.DEFAULT,onAppIcon: (AppIconOption)->Unit={},
+    fontSize: Float=12f,onFontSizeChange: (Float)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
     keepKeyboardOpen: Boolean=false,onKeepKeyboardOpen: (Boolean)->Unit={},
@@ -464,13 +465,12 @@ private fun <T> RexSegmentRow(
                     SettingsPage.APPEARANCE -> {
                         RexSettingsSection("Theme & Color Scheme") {
                             if(lightTheme!=null && darkTheme!=null) {
-                                RexSegmentRow(
-                                    title="Color scheme",
-                                    options=Appearance.entries,
-                                    selected=appearance,
-                                    label={when(it){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"}},
-                                    onSelect=onAppearanceChange,
-                                )
+                                Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp)) {
+                                    AppearancePhonePicker(
+                                        selected=appearance,
+                                        onSelect=onAppearanceChange,
+                                    )
+                                }
                                 RexSettingsInsetDivider()
                                 listOf("Light theme" to lightTheme,"Dark theme" to darkTheme).forEachIndexed {idx,(label,preset)->
                                     if(idx>0) RexSettingsInsetDivider()
@@ -587,13 +587,54 @@ private fun <T> RexSegmentRow(
                                 onCheckedChange=onTerminalLigatures,
                             )
                             RexSettingsInsetDivider()
-                            RexSettingsRow(
-                                title="Font & Text Size",
-                                subtitle="Adjust terminal text size per window width",
-                                badgeColor=Color(0xFFF59E0B),
-                                icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
-                                onClick=onFont,
-                            )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role=Role.Button,onClick=onFont)
+                                    .padding(horizontal=16.dp,vertical=11.dp),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                                    Text("Font size",style=SettingsType.row,color=colors.onSurface)
+                                    Text("Tap to configure per window width",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                val sizeText=if(fontSize==fontSize.toInt().toFloat()) "${fontSize.toInt()} pt" else "$fontSize pt"
+                                Text(sizeText,fontFamily=MonoUi,fontSize=13.sp,color=colors.onSurfaceVariant)
+                                val stepperShape=RoundedCornerShape(999.dp)
+                                Row(
+                                    Modifier
+                                        .height(34.dp)
+                                        .clip(stepperShape)
+                                        .background(colors.onSurface.copy(alpha=if(dark) 0.12f else 0.07f))
+                                        .border(0.5.dp,colors.outlineVariant.copy(alpha=0.3f),stepperShape),
+                                    verticalAlignment=Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .width(40.dp)
+                                            .clickable(enabled=fontSize>7f,role=Role.Button,onClickLabel="Decrease font size") {
+                                                onFontSizeChange((fontSize-1f).coerceIn(7f,24f))
+                                            },
+                                        contentAlignment=Alignment.Center,
+                                    ) {
+                                        Text("−",fontSize=17.sp,fontWeight=FontWeight.Medium,color=if(fontSize>7f) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                                    }
+                                    Box(Modifier.width(0.5.dp).height(18.dp).background(colors.outlineVariant.copy(alpha=0.45f)))
+                                    Box(
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .width(40.dp)
+                                            .clickable(enabled=fontSize<24f,role=Role.Button,onClickLabel="Increase font size") {
+                                                onFontSizeChange((fontSize+1f).coerceIn(7f,24f))
+                                            },
+                                        contentAlignment=Alignment.Center,
+                                    ) {
+                                        Text("+",fontSize=17.sp,fontWeight=FontWeight.Medium,color=if(fontSize<24f) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                                    }
+                                }
+                            }
                             val previewPalette=LocalTerminalPalette.current
                             val previewFont=when(terminalFontFamily) {
                                 TerminalFontFamily.JETBRAINS_NERD -> androidx.compose.ui.text.font.FontFamily(
@@ -629,10 +670,11 @@ private fun <T> RexSegmentRow(
                                 val yellow=Color(previewPalette.ansi.getOrElse(3) {previewPalette.accent})
                                 val purple=Color(previewPalette.ansi.getOrElse(5) {previewPalette.accent})
                                 val feature=if(terminalLigatures) "'liga' 1, 'calt' 1" else "'liga' 0, 'calt' 0"
+                                val previewSp=fontSize.coerceIn(9f,20f)
                                 val previewStyle=androidx.compose.ui.text.TextStyle(
                                     fontFamily=previewFont,
-                                    fontSize=12.sp,
-                                    lineHeight=(16f*terminalLineHeight.multiplier).sp,
+                                    fontSize=previewSp.sp,
+                                    lineHeight=(previewSp*1.35f*terminalLineHeight.multiplier).sp,
                                     fontFeatureSettings=feature,
                                 )
                                 Text(
