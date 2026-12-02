@@ -176,6 +176,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var picker by remember {mutableStateOf("")}
     var newSession by remember {mutableStateOf(false)}
     var menu by remember {mutableStateOf(false)}
+    var quickSwitcherOpen by remember {mutableStateOf(false)}
     var appearance by remember {mutableStateOf(false)}
     var about by remember {mutableStateOf(false)}
     var networkSettings by remember {mutableStateOf(false)}
@@ -386,7 +387,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         })
         else -> null
     }
-    val paneObscured=homeOpen || menu || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
+    val paneObscured=homeOpen || menu || quickSwitcherOpen || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
     val zoomed=window?.zoomed.orEmpty()
     val activityPaneIds=remember(chosen,tiles,floatingOverlay,zoomed) {activityPaneCandidates(chosen,tiles,floatingOverlay,zoomed)}
     val display=client.displayLayout.collectAsState()
@@ -424,7 +425,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             client.floatingNavigation.returnPane(displayedSession,window)?.let(client::selectBlock)
     }
     SideEffect {window?.let {client.floatingNavigation.remember(displayedSession,it,chosen)}}
-    BackHandler(enabled=ready && !newSession && !appearance && !about && !neovimSettings && !alerts && !fontPicker && closeTarget==null && activeFloating?.layerId?.isNotBlank()==true && picker.isEmpty() && !preferencesOpen && !model.activityVisible) {activeFloating?.let {minimizeFloating(it.id)}}
+    BackHandler(enabled=ready && !newSession && !appearance && !about && !neovimSettings && !alerts && !fontPicker && closeTarget==null && activeFloating?.layerId?.isNotBlank()==true && picker.isEmpty() && !preferencesOpen && !quickSwitcherOpen && !model.activityVisible) {activeFloating?.let {minimizeFloating(it.id)}}
     val liveBlock=state.selectedBlock.ifBlank {if(state.phase=="preview") "preview" else ""}
     fun closePaneTarget(block: BlockItem)=TerminalCloseTarget(state.selectedSession,block.id,
         (state.programs[block.id] ?: ProgramIdentity.Loading).paneTitle(block.label,state.titles[block.id].orEmpty()),false,listOf(block.id))
@@ -444,7 +445,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalSearchOpen=false
         client.clearSearch()
     }
-    BackHandler(!homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu && picker.isEmpty() && !preferencesOpen && !servers && !model.activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards && !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings && !fontPicker && !alerts && !newSession && !addServer && closeTarget==null && paletteRename==null && dockFloatingPane==null && state.activePrompt==null) {
+    BackHandler(!homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu && !quickSwitcherOpen && picker.isEmpty() && !preferencesOpen && !servers && !model.activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards && !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings && !fontPicker && !alerts && !newSession && !addServer && closeTarget==null && paletteRename==null && dockFloatingPane==null && state.activePrompt==null) {
         terminalView?.hideKeyboard()
         homeOpen=true
     }
@@ -484,7 +485,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
         (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty(),model.preferGeneratedTitles)
-    val workspaceBackdrop=rememberBackdropCapture(state.activePrompt!=null || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
+    val workspaceBackdrop=rememberBackdropCapture(state.activePrompt!=null || quickSwitcherOpen || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     val keyMatcher=remember(model.activeServerId,state.connectionEpoch) {RexKeySequenceMatcher()}
     var seenClientActionSerial by remember(model.activeServerId,state.connectionEpoch) {
         mutableStateOf(state.clientActions.maxOfOrNull {it.serial} ?: 0L)
@@ -536,7 +537,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     } else safety.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)
     Surface(Modifier.fillMaxSize().onPreviewKeyEvent {event->
         if(event.type==KeyEventType.KeyDown && event.key==Key.P && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed)) {
-            if(menu) {menu=false;menuFocusSearch=false} else {menuFocusSearch=true;menu=true}
+            if(menu) {menu=false;menuFocusSearch=false} else {quickSwitcherOpen=false;menuFocusSearch=true;menu=true}
+            true
+        } else if(event.type==KeyEventType.KeyDown && (event.key==Key.P || event.key==Key.K) && !event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed)) {
+            if(quickSwitcherOpen) quickSwitcherOpen=false else {menu=false;menuFocusSearch=false;quickSwitcherOpen=true}
             true
         } else if(event.type==KeyEventType.KeyDown && event.key==Key.F && ((event.isCtrlPressed && event.isShiftPressed) || event.isMetaPressed) && client.hasScreen) {
             if(terminalSearchOpen) {terminalSearchOpen=false;client.clearSearch()} else terminalSearchOpen=true
@@ -544,7 +548,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         } else if(event.type==KeyEventType.KeyDown && event.key==Key.O && event.isShiftPressed && (event.isCtrlPressed || event.isMetaPressed) && windows.isNotEmpty()) {
             tabOverview=!tabOverview
             true
-        } else if(event.type==KeyEventType.KeyDown && state.connected && state.activePrompt==null && !menu && !terminalSearchOpen && !tabOverview && state.rexBindings.isNotEmpty()) {
+        } else if(event.type==KeyEventType.KeyDown && state.connected && state.activePrompt==null && !menu && !quickSwitcherOpen && !terminalSearchOpen && !tabOverview && state.rexBindings.isNotEmpty()) {
             val canonical=RexKeyBindings.canonicalKey(event.key,event.isCtrlPressed,event.isAltPressed,event.isShiftPressed,event.isMetaPressed)
             if(canonical==null) false else when(val hit=keyMatcher.feed(canonical,state.rexBindings,System.currentTimeMillis())) {
                 KeyMatchResult.None -> false
@@ -610,6 +614,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                             containerColor=colors.surface,
                             tonalElevation=0.dp,
                         ) {
+                            TerminalMenuItem("Go to Anything…",ChromeIcon.SEARCH,enabled=true) {
+                                quickMenu=false;quickSwitcherOpen=true
+                            }
+                            HorizontalDivider(thickness=0.5.dp,color=colors.outlineVariant.copy(alpha=0.35f))
                             TerminalMenuItem("Split right",ChromeIcon.SPLIT_RIGHT,enabled=canMutate && chosen.isNotBlank()) {
                                 quickMenu=false;client.createPane(PaneSplit.RIGHT,chosen)
                             }
@@ -1044,8 +1052,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             onCancel={client.replyPromptCancelled(prompt.callId)},
         )
     }
-    if(menu) {
-        val showProgramResume=ready && chosenBlock!=null && chosen==liveBlock && state.supportsProgramResume
+    if(menu || quickSwitcherOpen) {
+        val showProgramResume=menu && ready && chosenBlock!=null && chosen==liveBlock && state.supportsProgramResume
         if(showProgramResume) {
             DisposableEffect(client,state.selectedSession,liveBlock,state.connectionEpoch,state.navigationId) {
                 client.watchProgramResume(state,true)
@@ -1071,7 +1079,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         ) {
             buildList {
                 add(CommandPaletteItem("nav:go-session","Go to Session…","",CommandCategory.SESSIONS,ChromeIcon.SESSIONS,listOf("session","switch","project"),shortcut="⌘K",enabled=model.sessionTargets.isNotEmpty()) {picker="sessions"})
-                add(CommandPaletteItem("nav:go-anything","Go to Anything…","",CommandCategory.SESSIONS,ChromeIcon.SEARCH,listOf("home","all","panes","tabs","search","project"),shortcut="⌘P",enabled=true) {terminalView?.hideKeyboard();homeOpen=true})
+                add(CommandPaletteItem("nav:go-anything","Go to Anything…","Jump to any pane, tab, session, command, or setting",CommandCategory.SESSIONS,ChromeIcon.SEARCH,listOf("home","all","panes","tabs","search","project","quick","switcher"),shortcut="⌘P",enabled=true) {quickSwitcherOpen=true})
                 add(CommandPaletteItem("nav:activity","View Activity…","",CommandCategory.ACTIONS,ChromeIcon.EYE,listOf("unread","working","done","tasks"),enabled=model.connectedCount>0) {model.showActivity(true)})
                 if(window!=null && canMutateSession) {
                     add(CommandPaletteItem("nav:rename-tab","Rename Tab",window.label,CommandCategory.PANES,ChromeIcon.EDIT,listOf("title","window")) {
@@ -1280,7 +1288,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 }
             }
         }
-        TerminalActionsDrawer(
+        if(menu) TerminalActionsDrawer(
             title=if(chosenBlock==null) "Terminal actions" else paneTitle,
             subtitle=listOfNotNull(sessionLabel,model.activeServer.label.takeIf {model.servers.isNotEmpty()}).joinToString(" · "),
             status=if(state.connected) if(controlled) "In control" else "Viewing terminal" else state.phase,
@@ -1339,6 +1347,46 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             },
             autoFocusSearch=menuFocusSearch,
         )
+        if(quickSwitcherOpen) {
+            val quickSwitchItems=remember(
+                windows,activeWindowId,chosen,state.programs,state.titles,state.directories,
+                state.workingBlocks,activityBadges.panes,activityBadges.tabs,model.preferGeneratedTitles,
+                model.sessionTargets,currentSessionKey,model.activeServerId,displayedSession,
+                model.paneCatalogSources,paletteItems,
+            ) {
+                buildQuickSwitchItems(
+                    windows=windows,
+                    activeWindowId=activeWindowId,
+                    activeBlockId=chosen,
+                    programs=state.programs,
+                    titles=state.titles,
+                    directories=state.directories,
+                    workingBlocks=state.workingBlocks,
+                    unreadPanes=activityBadges.panes.keys,
+                    unreadTabs=activityBadges.tabs.keys,
+                    preferGeneratedTitles=model.preferGeneratedTitles,
+                    sessionTargets=model.sessionTargets,
+                    currentSessionKey=currentSessionKey,
+                    activeServerId=model.activeServerId,
+                    activeSessionId=displayedSession,
+                    paneCatalogSources=model.paneCatalogSources,
+                    paletteItems=paletteItems,
+                    onSelectPaneInActiveSession={winId,blockId->
+                        if(winId!=activeWindowId) client.selectWindow(winId)
+                        openPane(blockId)
+                    },
+                    onSelectCatalogPane={target->model.openCatalogPane(target)},
+                    onSelectTab={winId->client.selectWindow(winId)},
+                    onSelectSession={key->model.selectSessionTarget(key)},
+                )
+            }
+            QuickSwitcherSheet(
+                items=quickSwitchItems,
+                onRefreshCatalog=model::refreshPaneCatalog,
+                onClose={quickSwitcherOpen=false},
+                hazeState=workspaceHaze,
+            )
+        }
     }
     if(model.activityVisible) ActivitySheet(model.activitySources,model::refreshActivity,{item->homeOpen=false;model.openActivity(item)},onClose={model.showActivity(false)},onSeen=model::markActivitySeen,onMarkAll=model::markAllActivitySeen,hazeState=workspaceHaze)
     NetworkPrompts()
