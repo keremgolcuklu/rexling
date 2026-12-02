@@ -35,7 +35,7 @@ import androidx.compose.ui.zIndex
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 
-@Composable internal fun ControlShortcutsSheet(items: List<ControlShortcut>,onSave: (String)->String?,onClose: ()->Unit,hazeState: HazeState?=null) {
+@Composable internal fun ControlShortcutsSheet(items: List<ControlShortcut>,onSave: (String)->String?,onClose: ()->Unit,hazeState: HazeState?=null,onBack: (()->Unit)?=null) {
     var draftText by rememberSaveable {mutableStateOf(ControlShortcutConfig.editorText(items))}
     val draft=ControlShortcutConfig.restore(draftText)
     val latest by rememberUpdatedState(draft)
@@ -65,7 +65,7 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    SettingsDrawer("Ctrl shortcuts","Close Ctrl shortcut settings",onClose,hazeState,fixed=true) {
+    SettingsDrawer("Ctrl shortcuts","Close Ctrl shortcut settings",onClose,hazeState,onBack=onBack,fixed=true,backDescription="Back to settings") {
         Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("Tap to edit · hold and drag to reorder",Modifier.weight(1f),style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)

@@ -81,54 +81,75 @@ import kotlin.math.roundToInt
                 }
             } else {
                 val selected=if(editing==true) dark else light
-                val trimmed=query.trim()
-                val options=remember(themes,editing,trimmed) {
-                    themes.filter {it.terminal.dark==editing && (trimmed.isEmpty() || it.name.contains(trimmed,true))}
-                }
-                LazyVerticalGrid(
-                    columns=GridCells.Fixed(2),
-                    modifier=Modifier.fillMaxWidth().weight(1f,fill=false),
-                    contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
-                    horizontalArrangement=Arrangement.spacedBy(10.dp),
-                    verticalArrangement=Arrangement.spacedBy(12.dp),
+                ThemePickerGrid(
+                    themes=themes,
+                    darkMode=editing==true,
+                    selectedId=selected.id,
+                    query=query,
+                    onQuery={query=it},
+                    onSelect={id->onTheme(id);editing=null;query=""},
+                )
+            }
+        }
+    }
+}
+
+@Composable internal fun ThemePickerGrid(
+    themes: List<AppTheme>,
+    darkMode: Boolean,
+    selectedId: String,
+    query: String,
+    onQuery: (String) -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val colors=MaterialTheme.colorScheme
+    val isDarkUi=colors.surface.luminance()<=.5f
+    val trimmed=query.trim()
+    val options=remember(themes,darkMode,trimmed) {
+        themes.filter {it.terminal.dark==darkMode && (trimmed.isEmpty() || it.name.contains(trimmed,true))}
+    }
+    Column(Modifier.fillMaxWidth().heightIn(max=560.dp)) {
+        LazyVerticalGrid(
+            columns=GridCells.Fixed(2),
+            modifier=Modifier.fillMaxWidth().weight(1f,fill=false),
+            contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
+            horizontalArrangement=Arrangement.spacedBy(10.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp),
+        ) {
+            items(options,key={it.id}) {theme->
+                ThemeGridCard(theme,theme.id==selectedId) {onSelect(theme.id)}
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal=16.dp,vertical=8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(colors.onSurface.copy(alpha=if(isDarkUi) 0.10f else 0.06f))
+                .border(0.5.dp,colors.onSurface.copy(alpha=if(isDarkUi) 0.14f else 0.10f),RoundedCornerShape(999.dp))
+                .padding(horizontal=14.dp,vertical=10.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp),
+        ) {
+            ChromeSymbol(ChromeIcon.SEARCH,Modifier.size(15.dp),colors.onSurfaceVariant)
+            Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart) {
+                if(query.isEmpty()) Text("Search themes",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                BasicTextField(
+                    value=query,
+                    onValueChange=onQuery,
+                    singleLine=true,
+                    textStyle=SettingsType.detail.copy(color=colors.onSurface),
+                    cursorBrush=SolidColor(colors.primary),
+                    modifier=Modifier.fillMaxWidth(),
+                )
+            }
+            if(query.isNotEmpty()) {
+                Box(
+                    Modifier.size(20.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=0.14f))
+                        .clickable(role=Role.Button) {onQuery("")},
+                    contentAlignment=Alignment.Center,
                 ) {
-                    items(options,key={it.id}) {theme->
-                        val active=theme.id==selected.id
-                        ThemeGridCard(theme,active) {onTheme(theme.id);editing=null;query=""}
-                    }
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal=16.dp,vertical=6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.onSurface.copy(alpha=if(isDarkUi) 0.10f else 0.06f))
-                        .border(0.5.dp,colors.onSurface.copy(alpha=if(isDarkUi) 0.14f else 0.10f),RoundedCornerShape(999.dp))
-                        .padding(horizontal=14.dp,vertical=9.dp),
-                    verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(8.dp),
-                ) {
-                    ChromeSymbol(ChromeIcon.SEARCH,Modifier.size(15.dp),colors.onSurfaceVariant)
-                    Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart) {
-                        if(query.isEmpty()) Text("Search themes",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                        BasicTextField(
-                            value=query,
-                            onValueChange={query=it},
-                            singleLine=true,
-                            textStyle=SettingsType.detail.copy(color=colors.onSurface),
-                            cursorBrush=SolidColor(colors.primary),
-                            modifier=Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if(query.isNotEmpty()) {
-                        Box(
-                            Modifier.size(20.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=0.14f))
-                                .clickable(role=Role.Button) {query=""},
-                            contentAlignment=Alignment.Center,
-                        ) {
-                            ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(11.dp),colors.onSurface)
-                        }
-                    }
+                    ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(11.dp),colors.onSurface)
                 }
             }
         }
@@ -214,7 +235,7 @@ import kotlin.math.roundToInt
     }
 }
 
-@Composable private fun ThemeSwatch(theme: AppTheme) {
+@Composable internal fun ThemeSwatch(theme: AppTheme) {
     val palette=theme.terminal
     Column(Modifier.size(64.dp,42.dp).clip(RoundedCornerShape(9.dp)).background(Color(palette.background))
         .border(1.dp,Color(palette.foreground).copy(alpha=.15f),RoundedCornerShape(9.dp)).padding(7.dp),verticalArrangement=Arrangement.SpaceBetween) {
@@ -224,12 +245,12 @@ import kotlin.math.roundToInt
 }
 
 @Composable internal fun FontSizeDialog(sizes: Map<TabWidthClass,Float>,current: TabWidthClass,
-    onSize: (TabWidthClass,Float)->Unit,hazeState: dev.chrisbanes.haze.HazeState?=null,onClose: ()->Unit) {
+    onSize: (TabWidthClass,Float)->Unit,hazeState: dev.chrisbanes.haze.HazeState?=null,onBack: (()->Unit)?=null,onClose: ()->Unit) {
     var editing by rememberSaveable {mutableStateOf<TabWidthClass?>(null)}
     val profile=editing ?: current
     val size=sizes.getValue(profile)
     val sizeLabel=if(size==size.toInt().toFloat()) "${size.toInt()} sp" else "$size sp"
-    SettingsDrawer("Font size","Close font size",onClose,hazeState,subtitle="This window uses ${current.title}") {
+    SettingsDrawer("Font size","Close font size",onClose,hazeState,onBack=onBack,backDescription="Back to settings",subtitle="This window uses ${current.title}") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             PreferenceSegments(TabWidthClass.entries,profile,{it.title}) {editing=it}

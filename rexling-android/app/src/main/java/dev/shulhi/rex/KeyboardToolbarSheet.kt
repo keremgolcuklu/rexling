@@ -45,6 +45,7 @@ private enum class ToolbarPaletteTab(val label: String) {
     controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,
     customCommands: List<CustomPaletteCommand> = emptyList(),
     hazeState: HazeState? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     var encoded by rememberSaveable { mutableStateOf(ToolbarLayout.encode(keys)) }
     val draft = ToolbarLayout.decode(encoded)
@@ -91,7 +92,7 @@ private enum class ToolbarPaletteTab(val label: String) {
     val overToolbar = dragged != null && toolbarBounds.contains(pointer)
     val overPalette = dragged != null && paletteBounds.contains(pointer)
 
-    SettingsDrawer("Keyboard toolbar", "Close keyboard toolbar", onClose, hazeState, fixed = true) {
+    SettingsDrawer("Keyboard toolbar", "Close keyboard toolbar", onClose, hazeState, onBack = onBack, fixed = true, backDescription = "Back to settings") {
         Box(
             Modifier.fillMaxWidth().onGloballyPositioned { origin = it.boundsInRoot().topLeft }
                 .pointerInput(Unit) {

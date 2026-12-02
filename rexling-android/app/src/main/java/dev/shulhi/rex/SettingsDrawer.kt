@@ -168,6 +168,7 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
         else Modifier.paneFrost(hazeState ?: localHaze,shape,edge=false,opacity=.72f,blur=24.dp)
     val surface=if(surfaceColor==Color.Transparent) frost else Modifier.background(surfaceColor,shape).then(frost)
     DrawerSheet(onClose,animated=!fixed,dismissEnabled=dismissEnabled) {dismiss->
+        androidx.activity.compose.BackHandler(enabled=onBack!=null && dismissEnabled) {onBack?.invoke()}
         Column(surface.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)

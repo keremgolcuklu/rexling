@@ -35,7 +35,7 @@ private data class NeovimEditorRow(val id: String,val node: NeovimEditNode,val c
 @Composable internal fun NeovimShortcutsSheet(items: List<NeovimShortcut>,onSave: (String)->String?,onClose: ()->Unit,
     enabled: Boolean=true,onEnabled: (Boolean)->Unit={},layout: NeovimShortcutLayout=NeovimShortcutLayout.GRID,onLayout: (NeovimShortcutLayout)->Unit={},
     effect: NeovimShortcutEffect=NeovimShortcutEffect.FAN_OUT,onEffect: (NeovimShortcutEffect)->Unit={},
-    hapticsEnabled: Boolean=true,onHaptics: (Boolean)->Unit={},hazeState: HazeState?=null) {
+    hapticsEnabled: Boolean=true,onHaptics: (Boolean)->Unit={},hazeState: HazeState?=null,onBack: (()->Unit)?=null) {
     var document by rememberSaveable {mutableStateOf(NeovimShortcutEditor.encode(NeovimShortcutEditor.fromItems(items)))}
     val nodes=NeovimShortcutEditor.decode(document)
     val latestNodes by rememberUpdatedState(nodes)
@@ -84,7 +84,7 @@ private data class NeovimEditorRow(val id: String,val node: NeovimEditNode,val c
         }
     }
     SettingsDrawer(current?.group ?: "Neovim shortcuts","Close Neovim shortcuts",onClose,hazeState,
-        onBack=if(current!=null) ({groupId=null}) else null,fixed=true,backDescription="Back to Neovim shortcuts") {
+        onBack=if(current!=null) ({groupId=null}) else onBack,fixed=true,backDescription=if(current!=null) "Back to Neovim shortcuts" else "Back to settings") {
         Column(Modifier.fillMaxWidth().heightIn(max=620.dp).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(current==null) {
                 Row(Modifier.fillMaxWidth().toggleable(enabled,role=Role.Switch,onValueChange=onEnabled),verticalAlignment=Alignment.CenterVertically) {

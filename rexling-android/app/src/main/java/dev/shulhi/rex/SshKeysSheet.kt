@@ -58,7 +58,7 @@ private enum class KeySource { PASTE,FILE }
     source?.let {mode->SshKeyImportDialog(mode,{source=null}) {id->onSelected(id);source=null}}
 }
 
-@Composable internal fun SshKeysSheet(onClose: ()->Unit,hazeState: HazeState?=null) {
+@Composable internal fun SshKeysSheet(onClose: ()->Unit,hazeState: HazeState?=null,onBack: (()->Unit)?=null) {
     val keys by NetworkSettings.sshKeys.collectAsState()
     val bindings by NetworkSettings.sshKeyBindings.collectAsState()
     val scope=rememberCoroutineScope()
@@ -68,7 +68,7 @@ private enum class KeySource { PASTE,FILE }
     var removing by remember {mutableStateOf<SshKeyInfo?>(null)}
     var error by remember {mutableStateOf<String?>(null)}
     var busy by remember {mutableStateOf(false)}
-    SettingsDrawer("SSH keys","Close SSH keys",onClose,hazeState) {
+    SettingsDrawer("SSH keys","Close SSH keys",onClose,hazeState,onBack=onBack,backDescription="Back to settings") {
         Column(Modifier.fillMaxWidth().heightIn(max=560.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text("Reuse a key across your servers.",Modifier.weight(1f),style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)

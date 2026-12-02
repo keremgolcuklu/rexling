@@ -41,7 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class SettingsPage(val title: String) {
+internal enum class SettingsPage(val title: String) {
     APPEARANCE("Appearance"),
     TERMINAL("Terminal"),
     LAYOUT("Tabs & Panes"),
@@ -262,11 +262,20 @@ private fun <T> RexSegmentRow(
     terminalCursorShader: TerminalCursorShader=TerminalCursorShader.OFF,onTerminalCursorShader: (TerminalCursorShader)->Unit={},
     terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
+    appearance: Appearance=Appearance.SYSTEM,onAppearanceChange: (Appearance)->Unit={},
+    themes: List<AppTheme> = emptyList(),lightTheme: AppTheme?=null,darkTheme: AppTheme?=null,onThemeSelect: (String)->Unit={},
+    initialPage: SettingsPage?=null,onPageChange: (SettingsPage?)->Unit={},
     appearanceLabel: String="",themeName: String="",serverCount: Int=0,versionLabel: String="") {
     val frost=Modifier.drawerFrost(hazeState,BottomSheetDefaults.ExpandedShape)
-    var page by rememberSaveable {mutableStateOf<SettingsPage?>(null)}
+    var page by rememberSaveable(initialPage) {mutableStateOf(initialPage)}
+    var themeEditingDark by rememberSaveable {mutableStateOf<Boolean?>(null)}
+    var themeQuery by rememberSaveable {mutableStateOf("")}
+    fun navigate(next: SettingsPage?) {page=next;themeEditingDark=null;themeQuery="";onPageChange(next)}
     var query by rememberSaveable {mutableStateOf("")}
-    BackHandler(enabled=page!=null) {page=null}
+    BackHandler(enabled=themeEditingDark!=null || page!=null) {
+        if(themeEditingDark!=null) {themeEditingDark=null;themeQuery=""}
+        else navigate(null)
+    }
     DrawerSheet(onClose) {dismiss->
         val colors=MaterialTheme.colorScheme
         val dark=colors.surface.luminance()<=.5f
@@ -284,11 +293,18 @@ private fun <T> RexSegmentRow(
                 } else {
                     SheetGlassButton(
                         ChromeIcon.LEFT,
-                        "Back to settings",
+                        if(themeEditingDark!=null) "Back to appearance" else "Back to settings",
                         Modifier.align(Alignment.CenterStart),
-                    ) {page=null}
+                    ) {
+                        if(themeEditingDark!=null) {themeEditingDark=null;themeQuery=""}
+                        else navigate(null)
+                    }
                     Text(
-                        page?.title.orEmpty(),
+                        when(themeEditingDark) {
+                            true -> "Dark theme"
+                            false -> "Light theme"
+                            null -> page?.title.orEmpty()
+                        },
                         Modifier.align(Alignment.Center),
                         style=SettingsType.subpageTitle,
                         color=colors.onSurface,
@@ -302,7 +318,18 @@ private fun <T> RexSegmentRow(
                 )
             }
 
-            Column(
+            if(themeEditingDark!=null && lightTheme!=null && darkTheme!=null) {
+                val editingDark=themeEditingDark==true
+                val selected=if(editingDark) darkTheme else lightTheme
+                ThemePickerGrid(
+                    themes=themes,
+                    darkMode=editingDark,
+                    selectedId=selected.id,
+                    query=themeQuery,
+                    onQuery={themeQuery=it},
+                    onSelect={id->onThemeSelect(id);themeEditingDark=null;themeQuery=""},
+                )
+            } else Column(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max=580.dp)
@@ -315,27 +342,27 @@ private fun <T> RexSegmentRow(
                 if(page==null && trimmed.isNotBlank()) {
                     data class SearchEntry(val title: String,val subtitle: String,val keywords: String,val badge: Color,val onOpen: ()->Unit)
                     val entries=listOf(
-                        SearchEntry("Theme & Color Scheme","Themes, light or dark mode","theme light dark color scheme",Color(0xFF3B82F6),onAppearance),
-                        SearchEntry("Tint with theme","Tint app surfaces with active terminal theme","tint theme surface appearance",Color(0xFF3B82F6)) {page=SettingsPage.APPEARANCE},
-                        SearchEntry("Compact top bar & Immersive","Header density, status bar, generated titles","header compact immersive title generated",Color(0xFF3B82F6)) {page=SettingsPage.APPEARANCE},
+                        SearchEntry("Theme & Color Scheme","Themes, light or dark mode","theme light dark color scheme",Color(0xFF3B82F6)) {navigate(SettingsPage.APPEARANCE)},
+                        SearchEntry("Tint with theme","Tint app surfaces with active terminal theme","tint theme surface appearance",Color(0xFF3B82F6)) {navigate(SettingsPage.APPEARANCE)},
+                        SearchEntry("Compact top bar & Immersive","Header density, status bar, generated titles","header compact immersive title generated",Color(0xFF3B82F6)) {navigate(SettingsPage.APPEARANCE)},
                         SearchEntry("Font & Text Size","Terminal text size by window width","font text size typography",Color(0xFFF59E0B),onFont),
-                        SearchEntry("Line height & Padding","Terminal line spacing and edge margins","line height padding margin spacing",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
-                        SearchEntry("Cursor style & Shaders","Block, bar, underline, blink, comet/blaze trails","cursor style blink shader comet warp sweep blaze tapered rainbow",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
-                        SearchEntry("Selection & Copy","Copy on selection, animation, rounded corners","selection copy clipboard haptic animation corners",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
-                        SearchEntry("Floating glass tab bar","iOS-style floating tab pill","tab bar pill floating glass",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
-                        SearchEntry("Fade unfocused panes","Dim inactive panes in multi-pane mode","fade unfocused dim inactive pane split",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
-                        SearchEntry("Tabs & Panes","Tab bar position, split panes, floating dock","tab pane split float dock",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
+                        SearchEntry("Line height & Padding","Terminal line spacing and edge margins","line height padding margin spacing",Color(0xFFF59E0B)) {navigate(SettingsPage.TERMINAL)},
+                        SearchEntry("Cursor style & Shaders","Block, bar, underline, blink, comet/blaze trails","cursor style blink shader comet warp sweep blaze tapered rainbow",Color(0xFFF59E0B)) {navigate(SettingsPage.TERMINAL)},
+                        SearchEntry("Selection & Copy","Copy on selection, animation, rounded corners","selection copy clipboard haptic animation corners",Color(0xFFF59E0B)) {navigate(SettingsPage.TERMINAL)},
+                        SearchEntry("Floating glass tab bar","iOS-style floating tab pill","tab bar pill floating glass",Color(0xFF14B8A6)) {navigate(SettingsPage.LAYOUT)},
+                        SearchEntry("Fade unfocused panes","Dim inactive panes in multi-pane mode","fade unfocused dim inactive pane split",Color(0xFF14B8A6)) {navigate(SettingsPage.LAYOUT)},
+                        SearchEntry("Tabs & Panes","Tab bar position, split panes, floating dock","tab pane split float dock",Color(0xFF14B8A6)) {navigate(SettingsPage.LAYOUT)},
                         SearchEntry("Keyboard toolbar","Customize buttons, Cmd key, pinned shortcuts","keyboard toolbar cmd shortcut",Color(0xFF475569),onToolbar),
-                        SearchEntry("Keyboard & Enter","Enter sends, adaptive Enter, arrow joystick","enter joystick shift keyboard",Color(0xFF475569)) {page=SettingsPage.KEYBOARD},
+                        SearchEntry("Keyboard & Enter","Enter sends, adaptive Enter, arrow joystick","enter joystick shift keyboard",Color(0xFF475569)) {navigate(SettingsPage.KEYBOARD)},
                         SearchEntry("Ctrl shortcut buttons","Customize Ctrl keys and sequences","ctrl shortcut",Color(0xFF475569),onControlItems),
                         SearchEntry("Neovim shortcuts","Customize floating radial key menu","neovim vim wheel",Color(0xFF475569),onNeovim),
                         SearchEntry("Network","Built-in Tailscale and control server","tailscale network vpn headscale",Color(0xFF8B5CF6),onNetwork),
                         SearchEntry("SSH keys","Save and reuse private keys across servers","ssh key auth",Color(0xFF8B5CF6),onSshKeys),
                         SearchEntry("Background alerts","Task completions and OSC 9/777 notifications","alert notification osc",Color(0xFF8B5CF6),onAlerts),
-                        SearchEntry("Terminal bell","Visual glow, haptic pulse, bell sound","bell visual haptic sound flash",Color(0xFF8B5CF6)) {page=SettingsPage.CONNECTIONS},
-                        SearchEntry("Port forwarding policy","Local port conflict behavior","port forward tunnel localhost",Color(0xFF8B5CF6)) {page=SettingsPage.CONNECTIONS},
-                        SearchEntry("Keep screen awake","Foreground screen sleep behavior","awake sleep screen power",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
-                        SearchEntry("Codex title attention","Experimental Codex action-required detection","codex experimental attention",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
+                        SearchEntry("Terminal bell","Visual glow, haptic pulse, bell sound","bell visual haptic sound flash",Color(0xFF8B5CF6)) {navigate(SettingsPage.CONNECTIONS)},
+                        SearchEntry("Port forwarding policy","Local port conflict behavior","port forward tunnel localhost",Color(0xFF8B5CF6)) {navigate(SettingsPage.CONNECTIONS)},
+                        SearchEntry("Keep screen awake","Foreground screen sleep behavior","awake sleep screen power",Color(0xFF6B7280)) {navigate(SettingsPage.GENERAL)},
+                        SearchEntry("Codex title attention","Experimental Codex action-required detection","codex experimental attention",Color(0xFF6B7280)) {navigate(SettingsPage.GENERAL)},
                         SearchEntry("About Rexling","Version, build and project information","about version",Color(0xFFEC4899),onAbout),
                     )
                     val matches=entries.filter {
@@ -366,7 +393,7 @@ private fun <T> RexSegmentRow(
                                 subtitle=appearanceSummary.ifBlank {"Theme, tint, top bar & titles"},
                                 badgeColor=Color(0xFF3B82F6),
                                 icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
-                                onClick={page=SettingsPage.APPEARANCE},
+                                onClick={navigate(SettingsPage.APPEARANCE)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
@@ -374,7 +401,7 @@ private fun <T> RexSegmentRow(
                                 subtitle="Font, padding, cursor, shaders & selection",
                                 badgeColor=Color(0xFFF59E0B),
                                 icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
-                                onClick={page=SettingsPage.TERMINAL},
+                                onClick={navigate(SettingsPage.TERMINAL)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
@@ -382,7 +409,7 @@ private fun <T> RexSegmentRow(
                                 subtitle="Tab bar, multi-pane layout & dimming",
                                 badgeColor=Color(0xFF14B8A6),
                                 icon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(17.dp),Color.White)},
-                                onClick={page=SettingsPage.LAYOUT},
+                                onClick={navigate(SettingsPage.LAYOUT)},
                             )
                         }
                         RexSettingsGroup {
@@ -391,7 +418,7 @@ private fun <T> RexSegmentRow(
                                 subtitle="Toolbar, Enter behavior & shortcuts",
                                 badgeColor=Color(0xFF475569),
                                 icon={ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(17.dp),Color.White)},
-                                onClick={page=SettingsPage.KEYBOARD},
+                                onClick={navigate(SettingsPage.KEYBOARD)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
@@ -400,7 +427,7 @@ private fun <T> RexSegmentRow(
                                 badgeColor=Color(0xFF9333EA),
                                 icon={ChromeSymbol(ChromeIcon.SERVER,Modifier.size(17.dp),Color.White)},
                                 badgeCount=serverCount.takeIf {it>0},
-                                onClick={page=SettingsPage.CONNECTIONS},
+                                onClick={navigate(SettingsPage.CONNECTIONS)},
                             )
                         }
                         RexSettingsGroup {
@@ -409,7 +436,7 @@ private fun <T> RexSegmentRow(
                                 subtitle="Power & experimental features",
                                 badgeColor=Color(0xFF6B7280),
                                 icon={ChromeSymbol(ChromeIcon.SETTINGS,Modifier.size(17.dp),Color.White)},
-                                onClick={page=SettingsPage.GENERAL},
+                                onClick={navigate(SettingsPage.GENERAL)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
@@ -423,14 +450,41 @@ private fun <T> RexSegmentRow(
                     }
 
                     SettingsPage.APPEARANCE -> {
-                        RexSettingsSection("Theme") {
-                            RexSettingsRow(
-                                title="Theme & Color Scheme",
-                                subtitle=listOf(appearanceLabel,themeName).filter {it.isNotBlank()}.joinToString(" · "),
-                                badgeColor=Color(0xFF3B82F6),
-                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
-                                onClick=onAppearance,
-                            )
+                        RexSettingsSection("Theme & Color Scheme") {
+                            if(lightTheme!=null && darkTheme!=null) {
+                                RexSegmentRow(
+                                    title="Color scheme",
+                                    options=Appearance.entries,
+                                    selected=appearance,
+                                    label={when(it){Appearance.SYSTEM->"System";Appearance.DARK->"Dark";Appearance.LIGHT->"Light"}},
+                                    onSelect=onAppearanceChange,
+                                )
+                                RexSettingsInsetDivider()
+                                listOf("Light theme" to lightTheme,"Dark theme" to darkTheme).forEachIndexed {idx,(label,preset)->
+                                    if(idx>0) RexSettingsInsetDivider()
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable(role=Role.Button) {themeEditingDark=preset.terminal.dark;themeQuery=""}
+                                            .padding(horizontal=16.dp,vertical=12.dp),
+                                        verticalAlignment=Alignment.CenterVertically,
+                                        horizontalArrangement=Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        ThemeSwatch(preset)
+                                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                            Text(label,style=SettingsType.row,color=colors.onSurface)
+                                            Text(preset.name,style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                        }
+                                        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(14.dp),colors.onSurfaceVariant.copy(alpha=0.5f))
+                                    }
+                                }
+                            } else {
+                                RexSettingsRow(
+                                    title="Theme & Color Scheme",
+                                    subtitle=listOf(appearanceLabel,themeName).filter {it.isNotBlank()}.joinToString(" · "),
+                                    badgeColor=Color(0xFF3B82F6),
+                                    icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
+                                    onClick=onAppearance,
+                                )
+                            }
                             RexSettingsInsetDivider()
                             RexToggleRow(
                                 title="Tint with theme",

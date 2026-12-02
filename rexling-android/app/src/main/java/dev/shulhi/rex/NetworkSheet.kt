@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,hazeState: dev.chrisbanes.haze.HazeState?=null,onClose: ()->Unit) {
+@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,hazeState: dev.chrisbanes.haze.HazeState?=null,onBack: (()->Unit)?=null,onClose: ()->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val status by NetworkSettings.status.collectAsState()
@@ -65,7 +65,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         }
     }
     val surface=if(hazeState==null) MaterialTheme.colorScheme.surface else Color.Transparent
-    SettingsDrawer("Network","Close network settings",onClose,hazeState,surfaceColor=surface) {
+    SettingsDrawer("Network","Close network settings",onClose,hazeState,onBack=onBack,backDescription="Back to settings",surfaceColor=surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(server!=null && server.endpoint.isNotBlank()) ServerNetworkStatusCard(server.label,NetworkSettings.route(server.endpoint),serverConnected)
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {

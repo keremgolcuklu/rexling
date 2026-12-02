@@ -34,10 +34,10 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun AboutSheet(hazeState: dev.chrisbanes.haze.HazeState?=null,onClose: ()->Unit) {
+@Composable internal fun AboutSheet(hazeState: dev.chrisbanes.haze.HazeState?=null,onBack: (()->Unit)?=null,onClose: ()->Unit) {
     val context=LocalContext.current
     val uri=LocalUriHandler.current
-    SettingsDrawer("About","Close about",onClose,hazeState) {
+    SettingsDrawer("About","Close about",onClose,hazeState,onBack=onBack,backDescription="Back to settings") {
         AboutContent(AppBuildInfo.current,onClose,onCopy={text->
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Rexling build",text))
         },onOpen={url->

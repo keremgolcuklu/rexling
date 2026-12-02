@@ -180,6 +180,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     var networkSettings by remember {mutableStateOf(false)}
     var sshKeysSettings by remember {mutableStateOf(false)}
     var preferencesOpen by remember {mutableStateOf(false)}
+    var preferencesPage by rememberSaveable {mutableStateOf<SettingsPage?>(null)}
+    var returnToPreferences by remember {mutableStateOf(false)}
     var neovimSettings by remember {mutableStateOf(false)}
     var toolbarSettings by remember {mutableStateOf(false)}
     var controlSettings by remember {mutableStateOf(false)}
@@ -1336,8 +1338,15 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     if(model.activityVisible) ActivitySheet(model.activitySources,model::refreshActivity,{item->homeOpen=false;model.openActivity(item)},onClose={model.showActivity(false)},onSeen=model::markActivitySeen,onMarkAll=model::markAllActivitySeen,hazeState=workspaceHaze)
     NetworkPrompts()
-    if(sshKeysSettings) SshKeysSheet(onClose={sshKeysSettings=false},hazeState=workspaceHaze)
-    if(networkSettings) NetworkSheet(model.activeServer,state.connected,hazeState=workspaceHaze) {networkSettings=false}
+    if(sshKeysSettings) SshKeysSheet(
+        onClose={sshKeysSettings=false;returnToPreferences=false;preferencesPage=null},
+        hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({sshKeysSettings=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    )
+    if(networkSettings) NetworkSheet(
+        model.activeServer,state.connected,hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({networkSettings=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    ) {networkSettings=false;returnToPreferences=false;preferencesPage=null}
     if(diagnosticsOpen) {
         val rows=model.hostDiagnostics()
         NetworkDiagnosticsDialog(
@@ -1349,9 +1358,17 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             hazeState=workspaceHaze,
         )
     }
-    if(preferencesOpen) PreferencesSheet({preferencesOpen=false;appearance=true},{preferencesOpen=false;fontPicker=true},{preferencesOpen=false;alerts=true},{preferencesOpen=false;about=true},
-        onNetwork={preferencesOpen=false;networkSettings=true},onSshKeys={preferencesOpen=false;sshKeysSettings=true},onClose={preferencesOpen=false},shortcutGesture=model.shortcutGesture,onShortcutGesture=model::changeShortcutGesture,
-        onNeovim={preferencesOpen=false;neovimSettings=true},arrowJoystickEnabled=model.arrowJoystickEnabled,onArrowJoystick=model::changeArrowJoystick,
+    if(preferencesOpen) PreferencesSheet(
+        {preferencesOpen=false;returnToPreferences=true;appearance=true},
+        {preferencesOpen=false;returnToPreferences=true;fontPicker=true},
+        {preferencesOpen=false;returnToPreferences=true;alerts=true},
+        {preferencesOpen=false;returnToPreferences=true;about=true},
+        onNetwork={preferencesOpen=false;returnToPreferences=true;networkSettings=true},
+        onSshKeys={preferencesOpen=false;returnToPreferences=true;sshKeysSettings=true},
+        onClose={preferencesOpen=false;returnToPreferences=false;preferencesPage=null},
+        shortcutGesture=model.shortcutGesture,onShortcutGesture=model::changeShortcutGesture,
+        onNeovim={preferencesOpen=false;returnToPreferences=true;neovimSettings=true},
+        arrowJoystickEnabled=model.arrowJoystickEnabled,onArrowJoystick=model::changeArrowJoystick,
         enterSubmits=model.enterSubmits,onEnterSubmits=model::changeEnterSubmits,
         hideKeyboardAfterSending=model.hideKeyboardAfterSending,onHideKeyboardAfterSending=model::changeHideKeyboardAfterSending,
         separateSendAndNewline=model.separateSendAndNewline,onSeparateSendAndNewline=model::changeSeparateSendAndNewline,
@@ -1373,6 +1390,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalCursorShader=model.terminalCursorShader,onTerminalCursorShader=model::changeTerminalCursorShader,
         terminalLineHeight=model.terminalLineHeight,onTerminalLineHeight=model::changeTerminalLineHeight,
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
+        appearance=model.appearance,onAppearanceChange=model::changeAppearance,
+        themes=model.themes,lightTheme=model.theme(false),darkTheme=model.theme(true),onThemeSelect=model::chooseTheme,
+        initialPage=preferencesPage,onPageChange={preferencesPage=it},
         appearanceLabel=when(model.appearance) {Appearance.SYSTEM->"Auto";Appearance.LIGHT->"Light";Appearance.DARK->"Dark"},
         themeName=model.theme(palette.dark).name,
         serverCount=model.servers.size,
@@ -1381,19 +1401,42 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         paneLayouts=model.paneLayouts,paneOrientation=paneOrientation,onPaneLayout=model::changePaneLayout,
         codexTitleAttention=model.experimentalCodexAttention,onCodexTitleAttention=model::changeCodexAttention,
         minimizeFloatingPanes=model.minimizeFloatingPanes,onMinimizeFloatingPanes=model::changeMinimizeFloatingPanes,
-        keepScreenAwake=model.keepScreenAwake,onKeepScreenAwake=model::changeKeepScreenAwake,onToolbar={preferencesOpen=false;toolbarSettings=true},onControlItems={preferencesOpen=false;controlSettings=true},hazeState=workspaceHaze)
-    if(controlSettings) ControlShortcutsSheet(model.controlItems,model::saveControlShortcuts,onClose={controlSettings=false},hazeState=workspaceHaze)
-    if(toolbarSettings) KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose={toolbarSettings=false},controlItems=model.controlItems,customCommands=customCommands,hazeState=workspaceHaze)
-    if(neovimSettings) NeovimShortcutsSheet(model.neovimShortcuts,model::saveNeovimShortcuts,onClose={neovimSettings=false},
+        keepScreenAwake=model.keepScreenAwake,onKeepScreenAwake=model::changeKeepScreenAwake,
+        onToolbar={preferencesOpen=false;returnToPreferences=true;toolbarSettings=true},
+        onControlItems={preferencesOpen=false;returnToPreferences=true;controlSettings=true},
+        hazeState=workspaceHaze)
+    if(controlSettings) ControlShortcutsSheet(
+        model.controlItems,model::saveControlShortcuts,
+        onClose={controlSettings=false;returnToPreferences=false;preferencesPage=null},
+        hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({controlSettings=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    )
+    if(toolbarSettings) KeyboardToolbarSheet(
+        model.toolbarKeys,model::changeToolbar,
+        onClose={toolbarSettings=false;returnToPreferences=false;preferencesPage=null},
+        controlItems=model.controlItems,customCommands=customCommands,hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({toolbarSettings=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    )
+    if(neovimSettings) NeovimShortcutsSheet(
+        model.neovimShortcuts,model::saveNeovimShortcuts,
+        onClose={neovimSettings=false;returnToPreferences=false;preferencesPage=null},
         enabled=model.neovimShortcutsEnabled,onEnabled=model::enableNeovimShortcuts,
         layout=model.neovimShortcutLayout,onLayout=model::changeNeovimShortcutLayout,effect=model.neovimShortcutEffect,onEffect=model::changeNeovimShortcutEffect,
-        hapticsEnabled=model.neovimShortcutHaptics,onHaptics=model::changeNeovimShortcutHaptics,hazeState=workspaceHaze)
+        hapticsEnabled=model.neovimShortcutHaptics,onHaptics=model::changeNeovimShortcutHaptics,hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({neovimSettings=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    )
     if(model.images.notice.isNotEmpty()) AlertDialog(onDismissRequest={model.images.notice=""},title={Text("File upload")},text={Text(model.images.notice)},confirmButton={TextButton(onClick={model.images.notice=""}) {Text("OK")}})
     FileDownloadDialogs(model.downloads) {action->
         withUploadNetwork(action) {model.downloads.notice="Allow local network access to download from this server."}
     }
-    if(about) AboutSheet(hazeState=workspaceHaze) {about=false}
-    if(alerts) BackgroundAlertsDialog(model,hazeState=workspaceHaze) {alerts=false}
+    if(about) AboutSheet(
+        hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({about=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    ) {about=false;returnToPreferences=false;preferencesPage=null}
+    if(alerts) BackgroundAlertsDialog(
+        model,hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({alerts=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    ) {alerts=false;returnToPreferences=false;preferencesPage=null}
     if(forwards) PortForwardSheet(model.forwardServers(),model.activeServerId,workspaceHaze,onClose={forwards=false},onStart={id->
         val saved=PortForwards.items.firstOrNull {it.id==id}
         val target=model.forwardServers().firstOrNull {it.profile.id==saved?.serverId && it.profile.endpoint==saved.endpoint}
@@ -1487,7 +1530,10 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             dismissButton={TextButton(onClick={closeTarget=null}) {Text("Cancel")}})
     }
     if(appearance) AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,hazeState=workspaceHaze) {appearance=false}
-    if(fontPicker) FontSizeDialog(model.fontSizes,tabWidth.first,model::changeFontSize,hazeState=workspaceHaze) {fontPicker=false}
+    if(fontPicker) FontSizeDialog(
+        model.fontSizes,tabWidth.first,model::changeFontSize,hazeState=workspaceHaze,
+        onBack=if(returnToPreferences) ({fontPicker=false;returnToPreferences=false;preferencesOpen=true}) else null,
+    ) {fontPicker=false;returnToPreferences=false;preferencesPage=null}
     if(newSession) NewSessionDialog(model.activeServer.label,ready,{name->client.createSession(name).also {if(it) homeOpen=false}}) {newSession=false}
     if(customCommandsOpen) CustomCommandsSheet(customCommands,{updated->
         customCommands=updated
@@ -1703,13 +1749,13 @@ private fun getClipboard(context: Context)=context.getSystemService(Context.CLIP
         navigationClearance=navigationClearance,bottomOverlayInset=bottomOverlayInset,headerHeightSaved=headerHeightSaved,headerOverlap=headerOverlap,floatingMotion=floatingMotion,swipeBackdrop=swipeBackdrop,showPaneIndicator=showPaneIndicator)
 }
 
-@Composable private fun BackgroundAlertsDialog(model: RexModel,hazeState: HazeState?=null,onClose: ()->Unit) {
+@Composable private fun BackgroundAlertsDialog(model: RexModel,hazeState: HazeState?=null,onBack: (()->Unit)?=null,onClose: ()->Unit) {
     val context=LocalContext.current
     var denied by remember {mutableStateOf(false)}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {granted->
         if(granted) {model.setBackgroundAlerts(true);denied=false} else denied=true
     }
-    SettingsDrawer("Background alerts","Close background alerts",onClose,hazeState) {
+    SettingsDrawer("Background alerts","Close background alerts",onClose,hazeState,onBack=onBack,backDescription="Back to settings") {
         Column(Modifier.fillMaxWidth().heightIn(max=600.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text("Get notified when a task finishes, needs input, approval, sign-in, or fails while Rexling is in the background or your phone is locked.",style=SettingsType.body)
             Text("A quiet monitoring notification stays visible. Stop it there, or turn this off. Closing Rexling stops monitoring.",style=SettingsType.body)
