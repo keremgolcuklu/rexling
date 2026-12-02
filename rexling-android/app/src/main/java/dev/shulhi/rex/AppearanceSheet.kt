@@ -417,21 +417,32 @@ import kotlin.math.roundToInt
     val profile=editing ?: current
     val size=sizes.getValue(profile)
     val sizeLabel=if(size==size.toInt().toFloat()) "${size.toInt()} sp" else "$size sp"
-    SettingsDrawer("Font size","Close font size",onClose,hazeState,onBack=onBack,backDescription="Back to settings",subtitle="This window uses ${current.title}") {
+    val subtitle=if(profile==current) "This window uses ${current.title}" else "Editing ${profile.title} · this window uses ${current.title}"
+    SettingsDrawer("Font size","Close font size",onClose,hazeState,onBack=onBack,backDescription="Back to settings",subtitle=subtitle) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),
-            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            verticalArrangement=Arrangement.spacedBy(10.dp)) {
             PreferenceSegments(TabWidthClass.entries,profile,{it.title}) {editing=it}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                IconButton(onClick={onSize(profile,size-TerminalFontSizeStep)},enabled=size>TerminalFontSizes.start,
+                IconButton(onClick={onSize(profile,(size-TerminalFontSizeStep).coerceIn(TerminalFontSizes))},enabled=size>TerminalFontSizes.start,
                     modifier=Modifier.semantics {contentDescription="Decrease font size"}) {Text("−",fontSize=24.sp)}
-                Text(sizeLabel,fontFamily=MonoUi,fontSize=16.sp)
-                IconButton(onClick={onSize(profile,size+TerminalFontSizeStep)},enabled=size<TerminalFontSizes.endInclusive,
+                Text(sizeLabel,fontFamily=MonoUi,fontSize=16.sp,fontWeight=FontWeight.Medium)
+                IconButton(onClick={onSize(profile,(size+TerminalFontSizeStep).coerceIn(TerminalFontSizes))},enabled=size<TerminalFontSizes.endInclusive,
                     modifier=Modifier.semantics {contentDescription="Increase font size"}) {Text("+",fontSize=24.sp)}
             }
-            Slider(value=size,onValueChange={onSize(profile,(it/TerminalFontSizeStep).roundToInt()*TerminalFontSizeStep)},
+            Slider(value=size,onValueChange={onSize(profile,((it/TerminalFontSizeStep).roundToInt()*TerminalFontSizeStep).coerceIn(TerminalFontSizes))},
                 valueRange=TerminalFontSizes,steps=((TerminalFontSizes.endInclusive-TerminalFontSizes.start)/TerminalFontSizeStep).toInt()-1,
                 modifier=Modifier.semantics {contentDescription="Font size"})
-            Text("Aa 0123 / ~",fontFamily=MonoUi,fontSize=size.sp)
+            val previewPalette=LocalTerminalPalette.current
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(previewPalette.background))
+                    .border(0.5.dp,MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.35f),RoundedCornerShape(12.dp))
+                    .padding(horizontal=12.dp,vertical=10.dp),
+            ) {
+                Text("user@host:~$ echo \"Aa 0123\"",fontFamily=MonoUi,fontSize=size.sp,color=Color(previewPalette.foreground),maxLines=1)
+            }
             TextButton(onClick=onClose,modifier=Modifier.align(Alignment.End)){Text("Done")}
         }
     }

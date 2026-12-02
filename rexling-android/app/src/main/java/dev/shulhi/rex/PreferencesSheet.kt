@@ -590,12 +590,14 @@ private fun <T> RexSegmentRow(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable(role=Role.Button,onClick=onFont)
                                     .padding(horizontal=16.dp,vertical=11.dp),
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role=Role.Button,onClick=onFont).padding(vertical=2.dp),
+                                    verticalArrangement=Arrangement.spacedBy(1.dp),
+                                ) {
                                     Text("Font size",style=SettingsType.row,color=colors.onSurface)
                                     Text("Tap to configure per window width",style=SettingsType.detail,color=colors.onSurfaceVariant)
                                 }
@@ -613,25 +615,25 @@ private fun <T> RexSegmentRow(
                                     Box(
                                         Modifier
                                             .fillMaxHeight()
-                                            .width(40.dp)
-                                            .clickable(enabled=fontSize>7f,role=Role.Button,onClickLabel="Decrease font size") {
-                                                onFontSizeChange((fontSize-1f).coerceIn(7f,24f))
+                                            .width(42.dp)
+                                            .clickable(enabled=fontSize>TerminalFontSizes.start,role=Role.Button,onClickLabel="Decrease font size") {
+                                                onFontSizeChange((fontSize-TerminalFontSizeStep).coerceIn(TerminalFontSizes))
                                             },
                                         contentAlignment=Alignment.Center,
                                     ) {
-                                        Text("−",fontSize=17.sp,fontWeight=FontWeight.Medium,color=if(fontSize>7f) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                                        Text("−",fontSize=18.sp,fontWeight=FontWeight.Medium,color=if(fontSize>TerminalFontSizes.start) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
                                     }
                                     Box(Modifier.width(0.5.dp).height(18.dp).background(colors.outlineVariant.copy(alpha=0.45f)))
                                     Box(
                                         Modifier
                                             .fillMaxHeight()
-                                            .width(40.dp)
-                                            .clickable(enabled=fontSize<24f,role=Role.Button,onClickLabel="Increase font size") {
-                                                onFontSizeChange((fontSize+1f).coerceIn(7f,24f))
+                                            .width(42.dp)
+                                            .clickable(enabled=fontSize<TerminalFontSizes.endInclusive,role=Role.Button,onClickLabel="Increase font size") {
+                                                onFontSizeChange((fontSize+TerminalFontSizeStep).coerceIn(TerminalFontSizes))
                                             },
                                         contentAlignment=Alignment.Center,
                                     ) {
-                                        Text("+",fontSize=17.sp,fontWeight=FontWeight.Medium,color=if(fontSize<24f) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                                        Text("+",fontSize=18.sp,fontWeight=FontWeight.Medium,color=if(fontSize<TerminalFontSizes.endInclusive) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
                                     }
                                 }
                             }

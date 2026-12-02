@@ -345,6 +345,8 @@ class TerminalView(context: Context) : View(context) {
             if (field != clamped) { field = clamped; metrics(); invalidate() }
         }
     private var appliedLineHeight: Float = 1.0f
+    private var appliedTextSize: Float = 0f
+    private var appliedFontFamily: TerminalFontFamily = TerminalFontFamily.JETBRAINS_NERD
     private val windowLoc = IntArray(2)
     /** Populates [out] with the current cursor (or anchor fallback) rect in window coordinates. */
     internal fun cursorRectInWindow(out: RectF): Boolean {
@@ -460,8 +462,9 @@ class TerminalView(context: Context) : View(context) {
         // Keep the user's font fixed. Reflow comes from the canonical PTY resize.
         val fitted=desiredCellWidth
         val size=desiredTextSize
-        if(cellWidth==fitted && paint.textSize==size && appliedLineHeight==lineHeightMultiplier) return
-        cellWidth=fitted;paint.textSize=size;paint.typeface=fonts.regular;paint.textScaleX=1f
+        if(cellWidth==fitted && appliedTextSize==size && appliedLineHeight==lineHeightMultiplier && appliedFontFamily==terminalFontFamily) return
+        cellWidth=fitted;appliedTextSize=size;appliedFontFamily=terminalFontFamily
+        paint.textSize=size;paint.typeface=fonts.regular;paint.textScaleX=1f
         paint.textScaleX=fitted/paint.measureText("M").coerceAtLeast(.01f)
         appliedLineHeight=lineHeightMultiplier
         val metrics=paint.fontMetrics
