@@ -360,8 +360,12 @@ internal fun MultiPaneLayout(
                         view.playAnimationOnCopy=selectionOptions.playAnimationOnCopy
                         view.roundedSelectionCorners=selectionOptions.roundedCorners
                         view.cursorStyleOverride=cursorOptions.style
-                        view.cursorBlinkEnabled=cursorOptions.blink
+                        view.cursorForceStyle=cursorOptions.forceStyle
+                        view.cursorBlinkSpeed=cursorOptions.blinkSpeed
                         view.cursorShader=cursorOptions.shader
+                        view.terminalFontFamily=layoutOptions.fontFamily
+                        view.fontLigatures=layoutOptions.ligatures
+                        view.smoothScrolling=layoutOptions.smoothScrolling
                         view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                         view.textSp=fontSize
                         view.setTerminalPaddingDp(layoutOptions.padding.horizontalDp,layoutOptions.padding.topDp,if(floating) layoutOptions.padding.topDp else bottomPaddingDp)

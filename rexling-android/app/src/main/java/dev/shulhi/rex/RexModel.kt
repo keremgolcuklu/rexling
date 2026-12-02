@@ -324,15 +324,27 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var terminalCursorStyle by mutableStateOf(TerminalCursorStyle.fromKey(preferences.getString("terminal_cursor_style",null)))
         private set
     internal fun changeTerminalCursorStyle(value: TerminalCursorStyle) {terminalCursorStyle=value;preferences.edit {putString("terminal_cursor_style",value.key)}}
-    internal var terminalCursorBlink by mutableStateOf(preferences.getBoolean("terminal_cursor_blink",true))
+    internal var terminalCursorForceStyle by mutableStateOf(preferences.getBoolean("terminal_cursor_force_style",false))
         private set
-    internal fun changeTerminalCursorBlink(value: Boolean) {terminalCursorBlink=value;preferences.edit {putBoolean("terminal_cursor_blink",value)}}
+    internal fun changeTerminalCursorForceStyle(value: Boolean) {terminalCursorForceStyle=value;preferences.edit {putBoolean("terminal_cursor_force_style",value)}}
+    internal var terminalCursorBlinkSpeed by mutableStateOf(TerminalCursorBlinkSpeed.fromKey(preferences.getString("terminal_cursor_blink_speed",null),preferences.getBoolean("terminal_cursor_blink",true)))
+        private set
+    internal fun changeTerminalCursorBlinkSpeed(value: TerminalCursorBlinkSpeed) {terminalCursorBlinkSpeed=value;preferences.edit {putString("terminal_cursor_blink_speed",value.key);putBoolean("terminal_cursor_blink",value!=TerminalCursorBlinkSpeed.OFF)}}
     internal var terminalCursorShader by mutableStateOf(TerminalCursorShader.fromKey(preferences.getString("terminal_cursor_shader",null)))
         private set
     internal fun changeTerminalCursorShader(value: TerminalCursorShader) {terminalCursorShader=value;preferences.edit {putString("terminal_cursor_shader",value.key)}}
     internal var terminalLineHeight by mutableStateOf(TerminalLineHeight.fromKey(preferences.getString("terminal_line_height",null)))
         private set
     internal fun changeTerminalLineHeight(value: TerminalLineHeight) {terminalLineHeight=value;preferences.edit {putString("terminal_line_height",value.key)}}
+    internal var terminalFontFamily by mutableStateOf(TerminalFontFamily.fromKey(preferences.getString("terminal_font_family",null)))
+        private set
+    internal fun changeTerminalFontFamily(value: TerminalFontFamily) {terminalFontFamily=value;preferences.edit {putString("terminal_font_family",value.key)}}
+    internal var terminalLigatures by mutableStateOf(preferences.getBoolean("terminal_ligatures",false))
+        private set
+    internal fun changeTerminalLigatures(value: Boolean) {terminalLigatures=value;preferences.edit {putBoolean("terminal_ligatures",value)}}
+    internal var terminalSmoothScrolling by mutableStateOf(preferences.getBoolean("terminal_smooth_scrolling",true))
+        private set
+    internal fun changeTerminalSmoothScrolling(value: Boolean) {terminalSmoothScrolling=value;preferences.edit {putBoolean("terminal_smooth_scrolling",value)}}
     internal var preferGeneratedTitles by mutableStateOf(preferences.getBoolean("prefer_generated_titles",false))
         private set
     internal fun changePreferGeneratedTitles(value: Boolean) {preferGeneratedTitles=value;preferences.edit {putBoolean("prefer_generated_titles",value)}}

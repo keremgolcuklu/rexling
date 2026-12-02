@@ -258,9 +258,13 @@ private fun <T> RexSegmentRow(
     fadeUnfocusedPanes: Boolean=true,onFadeUnfocusedPanes: (Boolean)->Unit={},
     terminalPadding: TerminalPaddingMode=TerminalPaddingMode.NORMAL,onTerminalPadding: (TerminalPaddingMode)->Unit={},
     terminalCursorStyle: TerminalCursorStyle=TerminalCursorStyle.AUTO,onTerminalCursorStyle: (TerminalCursorStyle)->Unit={},
-    terminalCursorBlink: Boolean=true,onTerminalCursorBlink: (Boolean)->Unit={},
+    terminalCursorForceStyle: Boolean=false,onTerminalCursorForceStyle: (Boolean)->Unit={},
+    terminalCursorBlinkSpeed: TerminalCursorBlinkSpeed=TerminalCursorBlinkSpeed.NORMAL,onTerminalCursorBlinkSpeed: (TerminalCursorBlinkSpeed)->Unit={},
     terminalCursorShader: TerminalCursorShader=TerminalCursorShader.OFF,onTerminalCursorShader: (TerminalCursorShader)->Unit={},
     terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
+    terminalFontFamily: TerminalFontFamily=TerminalFontFamily.JETBRAINS_NERD,onTerminalFontFamily: (TerminalFontFamily)->Unit={},
+    terminalLigatures: Boolean=false,onTerminalLigatures: (Boolean)->Unit={},
+    terminalSmoothScrolling: Boolean=true,onTerminalSmoothScrolling: (Boolean)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
     keepKeyboardOpen: Boolean=false,onKeepKeyboardOpen: (Boolean)->Unit={},
@@ -525,6 +529,27 @@ private fun <T> RexSegmentRow(
 
                     SettingsPage.TERMINAL -> {
                         RexSettingsSection("Typography & Layout") {
+                            RexSegmentRow(
+                                title="Terminal font",
+                                options=TerminalFontFamily.entries,
+                                selected=terminalFontFamily,
+                                label={
+                                    when(it) {
+                                        TerminalFontFamily.JETBRAINS_NERD -> "JB Nerd"
+                                        TerminalFontFamily.JETBRAINS_MONO -> "JB Mono"
+                                        TerminalFontFamily.SYSTEM_MONO -> "System"
+                                    }
+                                },
+                                onSelect=onTerminalFontFamily,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Font ligatures",
+                                subtitle="Combine coding symbols like ->, !=, and => into ligatures.",
+                                checked=terminalLigatures,
+                                onCheckedChange=onTerminalLigatures,
+                            )
+                            RexSettingsInsetDivider()
                             RexSettingsRow(
                                 title="Font & Text Size",
                                 subtitle="Adjust terminal text size per window width",
@@ -532,6 +557,67 @@ private fun <T> RexSegmentRow(
                                 icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
                                 onClick=onFont,
                             )
+                            val previewPalette=LocalTerminalPalette.current
+                            val previewFont=when(terminalFontFamily) {
+                                TerminalFontFamily.JETBRAINS_NERD -> androidx.compose.ui.text.font.FontFamily(
+                                    androidx.compose.ui.text.font.Font(R.font.jetbrains_nerd_regular),
+                                )
+                                TerminalFontFamily.JETBRAINS_MONO -> androidx.compose.ui.text.font.FontFamily(
+                                    androidx.compose.ui.text.font.Font(R.font.jetbrains_mono_regular),
+                                )
+                                TerminalFontFamily.SYSTEM_MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal=16.dp,vertical=10.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(previewPalette.background))
+                                    .border(0.5.dp,colors.outlineVariant.copy(alpha=0.35f),RoundedCornerShape(12.dp))
+                                    .padding(horizontal=12.dp,vertical=10.dp),
+                                verticalArrangement=Arrangement.spacedBy(2.dp),
+                            ) {
+                                val fg=Color(previewPalette.foreground)
+                                val green=Color(previewPalette.ansi.getOrElse(2) {previewPalette.accent})
+                                val cyan=Color(previewPalette.ansi.getOrElse(6) {previewPalette.accent})
+                                val yellow=Color(previewPalette.ansi.getOrElse(3) {previewPalette.accent})
+                                val purple=Color(previewPalette.ansi.getOrElse(5) {previewPalette.accent})
+                                val feature=if(terminalLigatures) "'liga' 1, 'calt' 1" else "'liga' 0, 'calt' 0"
+                                val previewStyle=androidx.compose.ui.text.TextStyle(
+                                    fontFamily=previewFont,
+                                    fontSize=12.sp,
+                                    lineHeight=(16f*terminalLineHeight.multiplier).sp,
+                                    fontFeatureSettings=feature,
+                                )
+                                Text(
+                                    androidx.compose.ui.text.buildAnnotatedString {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color=green))
+                                        append("user@host")
+                                        pop()
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color=fg))
+                                        append(":~$ echo \"Hello, World!\"")
+                                        pop()
+                                    },
+                                    style=previewStyle,
+                                    maxLines=1,
+                                )
+                                Text("Hello, World!",style=previewStyle.copy(color=fg),maxLines=1)
+                                Text(
+                                    androidx.compose.ui.text.buildAnnotatedString {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color=purple))
+                                        append("-> != => ")
+                                        pop()
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color=yellow,fontWeight=FontWeight.Bold))
+                                        append("**bold** ")
+                                        pop()
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan,fontStyle=androidx.compose.ui.text.font.FontStyle.Italic))
+                                        append("_italic_")
+                                        pop()
+                                    },
+                                    style=previewStyle,
+                                    maxLines=1,
+                                )
+                            }
                             RexSettingsInsetDivider()
                             RexSegmentRow(
                                 title="Line height",
@@ -558,11 +644,19 @@ private fun <T> RexSegmentRow(
                                 onSelect=onTerminalCursorStyle,
                             )
                             RexSettingsInsetDivider()
+                            RexSegmentRow(
+                                title="Blink speed",
+                                options=TerminalCursorBlinkSpeed.entries,
+                                selected=terminalCursorBlinkSpeed,
+                                label={it.label},
+                                onSelect=onTerminalCursorBlinkSpeed,
+                            )
+                            RexSettingsInsetDivider()
                             RexToggleRow(
-                                title="Blinking cursor",
-                                subtitle="Allow the terminal cursor to blink when requested by the program.",
-                                checked=terminalCursorBlink,
-                                onCheckedChange=onTerminalCursorBlink,
+                                title="Force cursor style",
+                                subtitle="Ignore application requests to change cursor shape.",
+                                checked=terminalCursorForceStyle,
+                                onCheckedChange=onTerminalCursorForceStyle,
                             )
                             RexSettingsInsetDivider()
                             Column(
@@ -622,6 +716,14 @@ private fun <T> RexSegmentRow(
                                     }
                                 }
                             }
+                        }
+                        RexSettingsSection("Scrolling") {
+                            RexToggleRow(
+                                title="Smooth scrolling",
+                                subtitle="Move through terminal history smoothly instead of a line at a time. Programs that handle scrolling themselves still move by whole lines.",
+                                checked=terminalSmoothScrolling,
+                                onCheckedChange=onTerminalSmoothScrolling,
+                            )
                         }
                         RexSettingsSection("Selection & Copy") {
                             RexToggleRow(

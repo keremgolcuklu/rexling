@@ -39,16 +39,18 @@ internal enum class TerminalLinkAction { OPEN, COPY_ADDRESS, SHARE }
 
 class TerminalView(context: Context) : View(context) {
     private var cursorLit=true
-    private fun cursorCanBlink(): Boolean = cursorBlinkEnabled && screen?.let {it.cursorBlinking && it.cursorX!=null && it.cursorY!=null && it.scroll.below==0L}==true && interactive && isAttachedToWindow && isShown && hasWindowFocus()
+    private fun cursorCanBlink(): Boolean = cursorBlinkSpeed != TerminalCursorBlinkSpeed.OFF && screen?.let {(it.cursorBlinking || cursorForceStyle) && it.cursorX!=null && it.cursorY!=null && it.scroll.below==0L}==true && interactive && isAttachedToWindow && isShown && hasWindowFocus()
     private val cursorTick=object: Runnable {
         override fun run() {
-            if(!cursorCanBlink()) {cursorLit=true;return}
-            cursorLit=!cursorLit;invalidate();postDelayed(this,500)
+            val interval=cursorBlinkSpeed.intervalMs
+            if(!cursorCanBlink() || interval<=0L) {cursorLit=true;return}
+            cursorLit=!cursorLit;invalidate();postDelayed(this,interval)
         }
     }
     private fun refreshCursorBlink() {
         removeCallbacks(cursorTick);cursorLit=true
-        if(cursorCanBlink()) postDelayed(cursorTick,500)
+        val interval=cursorBlinkSpeed.intervalMs
+        if(cursorCanBlink() && interval>0L) postDelayed(cursorTick,interval)
         invalidate()
     }
     private val awake=TerminalAwake(this)
@@ -250,10 +252,52 @@ class TerminalView(context: Context) : View(context) {
         set(value) { if (field != value) { field = value; if (selection != null) invalidate() } }
     internal var cursorStyleOverride: TerminalCursorStyle = TerminalCursorStyle.AUTO
         set(value) { if (field != value) { field = value; invalidate() } }
-    var cursorBlinkEnabled: Boolean = true
+    var cursorForceStyle: Boolean = false
+        set(value) { if (field != value) { field = value; refreshCursorBlink() } }
+    internal var cursorBlinkSpeed: TerminalCursorBlinkSpeed = TerminalCursorBlinkSpeed.NORMAL
         set(value) { if (field != value) { field = value; refreshCursorBlink() } }
     internal var cursorShader: TerminalCursorShader = TerminalCursorShader.OFF
         set(value) { if (field != value) { field = value; cursorTrail.reset(); invalidate() } }
+    internal var terminalFontFamily: TerminalFontFamily = TerminalFontFamily.JETBRAINS_NERD
+        set(value) {
+            if (field != value) {
+                field = value
+                fonts.family = value
+                advances.clear()
+                clearRows()
+                metrics()
+                invalidate()
+            }
+        }
+    var fontLigatures: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                fonts.ligatures = value
+                advances.clear()
+                clearRows()
+                metrics()
+                invalidate()
+            }
+        }
+    var smoothScrolling: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                if (!value) scrollMotion.reset()
+                invalidate()
+            }
+        }
+    private fun resolvedCursorStyle(frame: TerminalScreen): Int {
+        val preferred = when (cursorStyleOverride) {
+            TerminalCursorStyle.AUTO -> frame.cursorStyle
+            TerminalCursorStyle.BAR -> 0
+            TerminalCursorStyle.BLOCK -> 1
+            TerminalCursorStyle.UNDERLINE -> 2
+        }
+        return if (cursorForceStyle || cursorStyleOverride == TerminalCursorStyle.AUTO) preferred
+        else if (frame.cursorStyle != 1) frame.cursorStyle else preferred
+    }
     private val cursorTrail = TerminalCursorTrail()
     var lineHeightMultiplier: Float = 1.0f
         set(value) {
@@ -274,12 +318,7 @@ class TerminalView(context: Context) : View(context) {
         if (frame != null && cx != null && cy != null) {
             val cell = frame.lines.getOrNull(cy)?.firstOrNull { it.x == cx && it.width > 0 }
             val cursorWidth = max(1, cell?.width ?: 1) * cw
-            val effectiveStyle = when (cursorStyleOverride) {
-                TerminalCursorStyle.AUTO -> frame.cursorStyle
-                TerminalCursorStyle.BAR -> 0
-                TerminalCursorStyle.BLOCK -> 1
-                TerminalCursorStyle.UNDERLINE -> 2
-            }
+            val effectiveStyle = resolvedCursorStyle(frame)
             val thickness = max(1f, resources.displayMetrics.density * 1.5f)
             val x = cx * cw
             val y = cy * ch
@@ -479,12 +518,7 @@ class TerminalView(context: Context) : View(context) {
             val x = frame.cursorX * cellWidth; val y = frame.cursorY * cellHeight
             val cursorWidth=max(1,cell?.width ?: 1)*cellWidth
             backgroundPaint.color=palette.accent
-            val effectiveStyle=when(cursorStyleOverride) {
-                TerminalCursorStyle.AUTO -> frame.cursorStyle
-                TerminalCursorStyle.BAR -> 0
-                TerminalCursorStyle.BLOCK -> 1
-                TerminalCursorStyle.UNDERLINE -> 2
-            }
+            val effectiveStyle=resolvedCursorStyle(frame)
             val thickness=max(1f,resources.displayMetrics.density*1.5f)
             if(frame.scroll.below==0L && cursorShader!=TerminalCursorShader.OFF) {
                 val cRight=if(effectiveStyle==0) x+thickness else x+cursorWidth
@@ -725,7 +759,7 @@ class TerminalView(context: Context) : View(context) {
     private fun slideFor(frame: TerminalScreen): Float {
         // Image placements outside the viewport are not yet available. Keep their
         // existing whole-row rendering rather than expose an incomplete image edge.
-        if(selection!=null || frame.images.isNotEmpty()) return 0f
+        if(!smoothScrolling || selection!=null || frame.images.isNotEmpty()) return 0f
         return scrollMotion.slide(frame.scroll,cellHeight,frame.above.size,frame.below.size,scrolling || !scrollFling.isFinished)
     }
     override fun computeScroll() {

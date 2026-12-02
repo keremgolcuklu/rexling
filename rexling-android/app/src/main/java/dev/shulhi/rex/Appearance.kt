@@ -109,15 +109,46 @@ internal enum class TerminalCursorShader(val key: String, val label: String) {
     }
 }
 
+internal enum class TerminalFontFamily(val key: String, val label: String) {
+    JETBRAINS_NERD("jetbrains_nerd", "JetBrains Nerd"),
+    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono"),
+    SYSTEM_MONO("system_mono", "System Mono");
+
+    fun next(): TerminalFontFamily = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): TerminalFontFamily =
+            entries.firstOrNull { it.key == raw } ?: JETBRAINS_NERD
+    }
+}
+
+internal enum class TerminalCursorBlinkSpeed(val key: String, val label: String, val intervalMs: Long) {
+    OFF("off", "Off", 0L),
+    SLOW("slow", "Slow", 750L),
+    NORMAL("normal", "Normal", 500L),
+    FAST("fast", "Fast", 280L);
+
+    fun next(): TerminalCursorBlinkSpeed = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?, legacyBlink: Boolean = true): TerminalCursorBlinkSpeed =
+            entries.firstOrNull { it.key == raw } ?: if (legacyBlink) NORMAL else OFF
+    }
+}
+
 internal data class TerminalCursorOptions(
     val style: TerminalCursorStyle = TerminalCursorStyle.AUTO,
-    val blink: Boolean = true,
+    val forceStyle: Boolean = false,
+    val blinkSpeed: TerminalCursorBlinkSpeed = TerminalCursorBlinkSpeed.NORMAL,
     val shader: TerminalCursorShader = TerminalCursorShader.OFF,
 )
 
 internal data class TerminalLayoutOptions(
     val padding: TerminalPaddingMode = TerminalPaddingMode.NORMAL,
     val lineHeight: TerminalLineHeight = TerminalLineHeight.TIGHT,
+    val fontFamily: TerminalFontFamily = TerminalFontFamily.JETBRAINS_NERD,
+    val ligatures: Boolean = false,
+    val smoothScrolling: Boolean = true,
 )
 
 internal val LocalTerminalColorOptions = androidx.compose.runtime.compositionLocalOf { TerminalColorOptions() }

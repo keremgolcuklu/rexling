@@ -17,8 +17,32 @@ data class TerminalMetrics(val cellWidth: Float, val cellHeight: Float, val base
 
 /** Nerd Font Mono keeps icon glyphs and text on the same fixed grid on every device. */
 class TerminalFonts(private val context: Context,private val compositeFallback: Boolean=Build.VERSION.SDK_INT>=29) {
-    private val faces=if(compositeFallback && Build.VERSION.SDK_INT>=29) Api29.faces(context.resources)
-        else listOf(R.font.jetbrains_nerd_regular,R.font.jetbrains_nerd_bold,R.font.jetbrains_nerd_italic,R.font.jetbrains_nerd_bold_italic).map(context.resources::getFont)
+    internal var family: TerminalFontFamily = TerminalFontFamily.JETBRAINS_NERD
+        set(value) {
+            if (field != value) {
+                field = value
+                faces = loadFaces(value)
+                fallback.clear()
+            }
+        }
+    internal var ligatures: Boolean = false
+    private var faces: List<Typeface> = loadFaces(family)
+    private fun loadFaces(fontFamily: TerminalFontFamily): List<Typeface> = when (fontFamily) {
+        TerminalFontFamily.SYSTEM_MONO -> listOf(
+            Typeface.MONOSPACE,
+            Typeface.create(Typeface.MONOSPACE, Typeface.BOLD),
+            Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC),
+            Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC),
+        )
+        TerminalFontFamily.JETBRAINS_MONO -> {
+            if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
+            else listOf(R.font.jetbrains_mono_regular, R.font.jetbrains_mono_bold, R.font.jetbrains_mono_italic, R.font.jetbrains_mono_bold_italic).map(context.resources::getFont)
+        }
+        TerminalFontFamily.JETBRAINS_NERD -> {
+            if (compositeFallback && Build.VERSION.SDK_INT >= 29) Api29.faces(context.resources, fontFamily)
+            else listOf(R.font.jetbrains_nerd_regular, R.font.jetbrains_nerd_bold, R.font.jetbrains_nerd_italic, R.font.jetbrains_nerd_bold_italic).map(context.resources::getFont)
+        }
+    }
     val regular: Typeface get()=faces[0]
     val bold: Typeface get()=faces[1]
     val italic: Typeface get()=faces[2]
@@ -31,7 +55,7 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
     /** Android 9 has no custom font chains; resolve missing non-ASCII cells explicitly. */
     fun typefaceFor(style: Int,text: String): Typeface {
         val primary=faces[style and 3]
-        if(compositeFallback && Build.VERSION.SDK_INT>=29 || text.all {it in ' '..'~'}) return primary
+        if(compositeFallback && Build.VERSION.SDK_INT>=29 && family!=TerminalFontFamily.SYSTEM_MONO || text.all {it in ' '..'~'}) return primary
         return fallback.getOrPut((style and 3) to text) {
             probe.typeface=primary
             if(probe.hasGlyph(text)) primary else {
@@ -43,17 +67,19 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
 
     @RequiresApi(29)
     private object Api29 {
-        @Volatile private var cached: List<Typeface>?=null
-        fun faces(resources: Resources): List<Typeface> = cached ?: synchronized(this) {
-            cached ?: run {
-                val ids=listOf(R.font.jetbrains_nerd_regular,R.font.jetbrains_nerd_bold,R.font.jetbrains_nerd_italic,R.font.jetbrains_nerd_bold_italic)
+        private val cache = HashMap<TerminalFontFamily, List<Typeface>>()
+        fun faces(resources: Resources, fontFamily: TerminalFontFamily): List<Typeface> = synchronized(this) {
+            cache.getOrPut(fontFamily) {
+                val ids = when (fontFamily) {
+                    TerminalFontFamily.JETBRAINS_MONO -> listOf(R.font.jetbrains_mono_regular, R.font.jetbrains_mono_bold, R.font.jetbrains_mono_italic, R.font.jetbrains_mono_bold_italic)
+                    else -> listOf(R.font.jetbrains_nerd_regular, R.font.jetbrains_nerd_bold, R.font.jetbrains_nerd_italic, R.font.jetbrains_nerd_bold_italic)
+                }
                 fun style(index: Int)=FontStyle(if(index and 1!=0) 700 else 400,if(index and 2!=0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
                 fun font(index: Int)=Font.Builder(resources,ids[index]).setWeight(if(index and 1!=0) 700 else 400).setSlant(style(index).slant).build()
                 val builder=FontFamily.Builder(font(0));for(index in 1..3) builder.addFont(font(index))
                 val primary=builder.build()
                 val symbols=FontFamily.Builder(Font.Builder(resources,R.font.noto_sans_symbols2).build()).build()
                 List(4) {index->Typeface.CustomFallbackBuilder(primary).addCustomFallback(symbols).setSystemFallback("monospace").setStyle(style(index)).build()}
-                    .also {cached=it}
             }
         }
     }
@@ -65,7 +91,7 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
         paint.isAntiAlias = true
         paint.isSubpixelText = true
         paint.hinting = Paint.HINTING_ON
-        paint.fontFeatureSettings = "'liga' 0, 'calt' 0, 'kern' 0"
+        paint.fontFeatureSettings = if (ligatures) "'liga' 1, 'calt' 1, 'kern' 0" else "'liga' 0, 'calt' 0, 'kern' 0"
         val advance = paint.measureText("M").coerceAtLeast(1f)
         val width = advance.roundToInt().coerceAtLeast(1).toFloat()
         // Match glyph advance to the integer pixel grid instead of adding tracking.

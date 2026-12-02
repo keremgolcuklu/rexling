@@ -122,8 +122,8 @@ class MainActivity : ComponentActivity() {
             LocalKeepScreenAwake provides model.keepScreenAwake,
             LocalTerminalColorOptions provides TerminalColorOptions(model.improveTextContrast,model.forceThemePalette),
             LocalTerminalSelectionOptions provides TerminalSelectionOptions(model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners),
-            LocalTerminalCursorOptions provides TerminalCursorOptions(model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader),
-            LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight),
+            LocalTerminalCursorOptions provides TerminalCursorOptions(model.terminalCursorStyle,model.terminalCursorForceStyle,model.terminalCursorBlinkSpeed,model.terminalCursorShader),
+            LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling),
             LocalActivePaneHighlight provides model.activePaneHighlight,
             LocalFadeUnfocusedPanes provides model.fadeUnfocusedPanes,
             LocalKeyboardSuggestions provides model.keyboardSuggestions,
@@ -1114,7 +1114,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
             model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
-            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalCursorShader,model.terminalLineHeight,model.preferGeneratedTitles,model.keyboardSuggestions,model.keepKeyboardOpen,model.openKeyboardManually,model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics,
+            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorForceStyle,model.terminalCursorBlinkSpeed,model.terminalCursorShader,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling,model.preferGeneratedTitles,model.keyboardSuggestions,model.keepKeyboardOpen,model.openKeyboardManually,model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1223,11 +1223,23 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 add(CommandPaletteItem("setting:cursor-style","Cursor Style: ${model.terminalCursorStyle.label}","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","block","bar","underline","caret"),searchOnly=true) {
                     model.changeTerminalCursorStyle(model.terminalCursorStyle.next())
                 })
-                add(CommandPaletteItem("setting:cursor-blink","Blinking Cursor","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","blink","steady","caret"),searchOnly=true,checked=model.terminalCursorBlink) {
-                    model.changeTerminalCursorBlink(!model.terminalCursorBlink)
+                add(CommandPaletteItem("setting:cursor-force","Force Cursor Style","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","force","override","shape"),searchOnly=true,checked=model.terminalCursorForceStyle) {
+                    model.changeTerminalCursorForceStyle(!model.terminalCursorForceStyle)
+                })
+                add(CommandPaletteItem("setting:cursor-blink","Cursor Blink Speed: ${model.terminalCursorBlinkSpeed.label}","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","blink","speed","steady","caret"),searchOnly=true) {
+                    model.changeTerminalCursorBlinkSpeed(model.terminalCursorBlinkSpeed.next())
                 })
                 add(CommandPaletteItem("setting:cursor-shader","Cursor Shader: ${model.terminalCursorShader.label}","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","shader","trail","comet","warp","sweep","blaze","tapered","rainbow","experimental"),searchOnly=true) {
                     model.changeTerminalCursorShader(model.terminalCursorShader.next())
+                })
+                add(CommandPaletteItem("setting:terminal-font","Terminal Font: ${model.terminalFontFamily.label}","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("font","typeface","jetbrains","mono","typography"),searchOnly=true) {
+                    model.changeTerminalFontFamily(model.terminalFontFamily.next())
+                })
+                add(CommandPaletteItem("setting:font-ligatures","Font Ligatures","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("font","ligatures","arrows","code","typography"),searchOnly=true,checked=model.terminalLigatures) {
+                    model.changeTerminalLigatures(!model.terminalLigatures)
+                })
+                add(CommandPaletteItem("setting:smooth-scrolling","Smooth Scrolling","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("scroll","smooth","history","terminal"),searchOnly=true,checked=model.terminalSmoothScrolling) {
+                    model.changeTerminalSmoothScrolling(!model.terminalSmoothScrolling)
                 })
                 add(CommandPaletteItem("setting:line-height","Line Height: ${model.terminalLineHeight.label}","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("typography","line","height","spacing","font"),searchOnly=true) {
                     model.changeTerminalLineHeight(model.terminalLineHeight.next())
@@ -1492,9 +1504,13 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         fadeUnfocusedPanes=model.fadeUnfocusedPanes,onFadeUnfocusedPanes=model::changeFadeUnfocusedPanes,
         terminalPadding=model.terminalPadding,onTerminalPadding=model::changeTerminalPadding,
         terminalCursorStyle=model.terminalCursorStyle,onTerminalCursorStyle=model::changeTerminalCursorStyle,
-        terminalCursorBlink=model.terminalCursorBlink,onTerminalCursorBlink=model::changeTerminalCursorBlink,
+        terminalCursorForceStyle=model.terminalCursorForceStyle,onTerminalCursorForceStyle=model::changeTerminalCursorForceStyle,
+        terminalCursorBlinkSpeed=model.terminalCursorBlinkSpeed,onTerminalCursorBlinkSpeed=model::changeTerminalCursorBlinkSpeed,
         terminalCursorShader=model.terminalCursorShader,onTerminalCursorShader=model::changeTerminalCursorShader,
         terminalLineHeight=model.terminalLineHeight,onTerminalLineHeight=model::changeTerminalLineHeight,
+        terminalFontFamily=model.terminalFontFamily,onTerminalFontFamily=model::changeTerminalFontFamily,
+        terminalLigatures=model.terminalLigatures,onTerminalLigatures=model::changeTerminalLigatures,
+        terminalSmoothScrolling=model.terminalSmoothScrolling,onTerminalSmoothScrolling=model::changeTerminalSmoothScrolling,
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
         keepKeyboardOpen=model.keepKeyboardOpen,onKeepKeyboardOpen=model::changeKeepKeyboardOpen,
