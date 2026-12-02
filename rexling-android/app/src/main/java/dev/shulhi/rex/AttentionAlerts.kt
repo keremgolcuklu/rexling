@@ -89,3 +89,26 @@ internal object BackgroundAlerts {
         } else context.stopService(Intent(context,BackgroundMonitorService::class.java))
     }
 }
+
+internal data class AttentionNotificationCopy(
+    val title: String,
+    val contentText: String,
+    val bigText: String,
+    val subText: String?,
+)
+
+internal fun formatAttentionNotification(serverLabel: String, record: ActivityRecord): AttentionNotificationCopy {
+    val paneLabel = record.label.ifBlank { record.program.label }
+    val title = "${record.stateLabel} · $paneLabel"
+    val sessionPart = record.sessionLabel.ifBlank { record.session }
+    val subText = listOf(serverLabel, sessionPart).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null }
+    val message = record.message.trim()
+    val fallback = listOf(
+        record.title.trim().takeIf { it.isNotBlank() && it != paneLabel }.orEmpty(),
+        subText.orEmpty(),
+    ).firstOrNull { it.isNotBlank() }.orEmpty()
+    val firstLine = message.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val contentText = firstLine.ifBlank { fallback }
+    val bigText = message.ifBlank { fallback }
+    return AttentionNotificationCopy(title = title, contentText = contentText, bigText = bigText, subText = subText)
+}

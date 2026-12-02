@@ -76,4 +76,28 @@ class AttentionLedgerTest {
         repeat(2050) {n->ledger.observe(server,listOf(record().copy(id="$n",block="$n")),false) {false}}
         assertEquals(2048,JSONObject(ledger.encode()).length())
     }
+    @Test fun attentionNotificationPromotesAgentMessageToCollapsedBody() {
+        val item=record("done",title="agy").copy(
+            sessionLabel="electric-orchard",
+            blockLabel="agy",
+            message="All 296 unit tests passed.\nReady to push to fork/dev.",
+        )
+        val copy=formatAttentionNotification("macbook-pro-rex",item)
+        assertEquals("Finished · agy",copy.title)
+        assertEquals("All 296 unit tests passed.",copy.contentText)
+        assertEquals("All 296 unit tests passed.\nReady to push to fork/dev.",copy.bigText)
+        assertEquals("macbook-pro-rex · electric-orchard",copy.subText)
+    }
+    @Test fun attentionNotificationFallsBackToContextWhenMessageIsBlank() {
+        val item=record("blocked").copy(
+            sessionLabel="electric-orchard",
+            blockLabel="Claude Code",
+            title="Claude Code",
+            message="   ",
+        )
+        val copy=formatAttentionNotification("macbook-pro-rex",item)
+        assertEquals("macbook-pro-rex · electric-orchard",copy.contentText)
+        assertEquals("macbook-pro-rex · electric-orchard",copy.bigText)
+        assertEquals("macbook-pro-rex · electric-orchard",copy.subText)
+    }
 }

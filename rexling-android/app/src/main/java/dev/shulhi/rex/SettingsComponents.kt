@@ -17,20 +17,49 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal val RexUiFont = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
+
+internal val RexTypography: Typography = Typography().let { base ->
+    Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = RexUiFont),
+        displayMedium = base.displayMedium.copy(fontFamily = RexUiFont),
+        displaySmall = base.displaySmall.copy(fontFamily = RexUiFont),
+        headlineLarge = base.headlineLarge.copy(fontFamily = RexUiFont),
+        headlineMedium = base.headlineMedium.copy(fontFamily = RexUiFont),
+        headlineSmall = base.headlineSmall.copy(fontFamily = RexUiFont),
+        titleLarge = base.titleLarge.copy(fontFamily = RexUiFont),
+        titleMedium = base.titleMedium.copy(fontFamily = RexUiFont),
+        titleSmall = base.titleSmall.copy(fontFamily = RexUiFont),
+        bodyLarge = base.bodyLarge.copy(fontFamily = RexUiFont),
+        bodyMedium = base.bodyMedium.copy(fontFamily = RexUiFont),
+        bodySmall = base.bodySmall.copy(fontFamily = RexUiFont),
+        labelLarge = base.labelLarge.copy(fontFamily = RexUiFont),
+        labelMedium = base.labelMedium.copy(fontFamily = RexUiFont),
+        labelSmall = base.labelSmall.copy(fontFamily = RexUiFont),
+    )
+}
+
 internal object SettingsType {
-    val title=TextStyle(fontSize=22.sp,lineHeight=28.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.3).sp)
-    val subpageTitle=TextStyle(fontSize=18.sp,lineHeight=24.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.2).sp)
-    val paneTitle=TextStyle(fontSize=13.sp,lineHeight=16.sp,fontWeight=FontWeight.SemiBold)
-    val paneDetail=TextStyle(fontSize=11.sp,lineHeight=14.sp,fontWeight=FontWeight.Normal)
-    val row=TextStyle(fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
-    val body=TextStyle(fontSize=14.sp,lineHeight=20.sp)
-    val detail=TextStyle(fontSize=12.5.sp,lineHeight=17.sp)
-    val section=TextStyle(fontSize=12.sp,lineHeight=16.sp,fontWeight=FontWeight.SemiBold,letterSpacing=0.4.sp)
+    val title=TextStyle(fontFamily=RexUiFont,fontSize=22.sp,lineHeight=28.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.35).sp)
+    val subpageTitle=TextStyle(fontFamily=RexUiFont,fontSize=17.5.sp,lineHeight=23.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.25).sp)
+    val paneTitle=TextStyle(fontFamily=RexUiFont,fontSize=13.sp,lineHeight=16.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.1).sp)
+    val paneDetail=TextStyle(fontFamily=RexUiFont,fontSize=11.sp,lineHeight=14.sp,fontWeight=FontWeight.Normal)
+    val row=TextStyle(fontFamily=RexUiFont,fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium,letterSpacing=(-0.12).sp)
+    val body=TextStyle(fontFamily=RexUiFont,fontSize=14.sp,lineHeight=20.sp,letterSpacing=(-0.08).sp)
+    val detail=TextStyle(fontFamily=RexUiFont,fontSize=12.5.sp,lineHeight=17.sp)
+    val section=TextStyle(fontFamily=RexUiFont,fontSize=11.5.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,letterSpacing=0.5.sp)
 }
 
 @Composable internal fun SettingsHeader(title: String,closeDescription: String,onClose: ()->Unit,subtitle: String?=null) {

@@ -27,12 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
@@ -47,7 +53,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import dev.chrisbanes.haze.HazeState
 
-private class DrawerPull(val start: ()->Unit,val move: (Float)->Unit,val finish: (Boolean)->Unit)
+private class DrawerPull(val start: ()->Unit,val move: (Float)->Unit,val finish: (Boolean,Float)->Unit)
 private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,22 +71,59 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
     }
     LaunchedEffect(returning) {
         if(returning) {
-            animate(dragOffset,0f,animationSpec=spring(dampingRatio=1f,stiffness=650f)) {value,_->
+            animate(dragOffset,0f,animationSpec=spring(dampingRatio=0.92f,stiffness=620f)) {value,_->
                 if(returning) dragOffset=value
             }
             returning=false
         }
     }
     val dismiss: ()->Unit={if(dismissEnabled) {returning=false;closing=true}}
-    val threshold=with(LocalDensity.current) {52.dp.toPx()}
+    val density=LocalDensity.current
+    val threshold=with(density) {52.dp.toPx()}
+    val flingVelocityThreshold=with(density) {520.dp.toPx()}
     val pull=DrawerPull(
         start={returning=false},
         move={delta->if(dismissEnabled && entered && !closing) dragOffset=(dragOffset+delta).coerceIn(0f,drawerHeight.toFloat())},
-        finish={released->
-            if(released && dragOffset>=minOf(threshold,drawerHeight*.3f) && dragOffset>0f) dismiss()
+        finish={released,velocityY->
+            val fastFling=velocityY>=flingVelocityThreshold
+            if(released && dragOffset>0f && (dragOffset>=minOf(threshold,drawerHeight*.28f) || fastFling)) dismiss()
             else if(!closing && dragOffset>0f) returning=true
         },
     )
+    val latestPull by rememberUpdatedState(pull)
+    val nestedScroll=remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset,source: NestedScrollSource): Offset {
+                if(dragOffset>0f && available.y<0f) {
+                    latestPull.move(available.y)
+                    return Offset(0f,available.y)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset,available: Offset,source: NestedScrollSource): Offset {
+                if(source==NestedScrollSource.UserInput && available.y>0f) {
+                    if(dragOffset==0f) latestPull.start()
+                    latestPull.move(available.y)
+                    return Offset(0f,available.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if(dragOffset>0f) {
+                    latestPull.finish(true,available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+            override suspend fun onPostFling(consumed: Velocity,available: Velocity): Velocity {
+                if(dragOffset>0f) {
+                    latestPull.finish(true,available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     val scrim=BottomSheetDefaults.ScrimColor
     val immersive=LocalImmersiveStatusBar.current
     Dialog(onDismissRequest=onClose,properties=DialogProperties(
@@ -110,6 +153,7 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).imePadding()) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface,LocalDrawerPull provides pull) {
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max=BottomSheetDefaults.SheetMaxWidth).fillMaxWidth()
+                    .nestedScroll(nestedScroll)
                     .clickable(
                         interactionSource=remember {androidx.compose.foundation.interaction.MutableInteractionSource()},
                         indication=null,
@@ -124,23 +168,48 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
     }
 }
 
+@Composable internal fun Modifier.drawerDragHandle(): Modifier {
+    val pull by rememberUpdatedState(LocalDrawerPull.current)
+    return pointerInput(Unit) {
+        val tracker=VelocityTracker()
+        detectVerticalDragGestures(
+            onDragStart={
+                tracker.resetTracking()
+                pull?.start?.invoke()
+            },
+            onDragEnd={
+                val velocityY=tracker.calculateVelocity().y
+                pull?.finish?.invoke(true,velocityY)
+            },
+            onDragCancel={pull?.finish?.invoke(false,0f)},
+            onVerticalDrag={change,amount->
+                tracker.addPosition(change.uptimeMillis,change.position)
+                change.consume()
+                pull?.move?.invoke(amount)
+            },
+        )
+    }
+}
+
 @Composable internal fun DrawerHandle(onDismiss: ()->Unit) {
     val dismissDrawer by rememberUpdatedState(onDismiss)
-    val pull by rememberUpdatedState(LocalDrawerPull.current)
-    Box(Modifier.fillMaxWidth().height(18.dp),contentAlignment=Alignment.Center) {
-        Box(Modifier.width(80.dp).fillMaxHeight().semantics {
-            contentDescription="Drawer handle"
-            dismiss {dismissDrawer();true}
-        }.pointerInput(Unit) {
-            detectVerticalDragGestures(
-                onDragStart={pull?.start?.invoke()},
-                onDragEnd={pull?.finish?.invoke(true)},
-                onDragCancel={pull?.finish?.invoke(false)},
-                onVerticalDrag={change,amount->change.consume();pull?.move?.invoke(amount)},
-            )
-        },contentAlignment=Alignment.Center) {
-            Box(Modifier.width(28.dp).height(3.dp).background(MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(3.dp)))
-        }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .drawerDragHandle()
+            .semantics {
+                contentDescription="Drawer handle"
+                dismiss {dismissDrawer();true}
+            },
+        contentAlignment=Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha=0.18f),RoundedCornerShape(4.dp)),
+        )
     }
 }
 
@@ -192,7 +261,7 @@ internal fun groupedCardSurface(dark: Boolean): Color =
         Column(surface.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)
-            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).drawerDragHandle().padding(horizontal=18.dp,vertical=4.dp)) {
                 onBack?.let {
                     SheetGlassButton(
                         ChromeIcon.LEFT,

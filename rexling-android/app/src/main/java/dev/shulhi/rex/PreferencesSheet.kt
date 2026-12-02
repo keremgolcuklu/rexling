@@ -300,8 +300,8 @@ private fun <T> RexSegmentRow(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
         ) {
             DrawerHandle(dismiss)
-            // Unified centered header across root and subpages
-            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
+            // Unified centered header across root and subpages (draggable to dismiss)
+            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).drawerDragHandle().padding(horizontal=18.dp,vertical=4.dp)) {
                 if(page==null) {
                     Text(
                         "Settings",

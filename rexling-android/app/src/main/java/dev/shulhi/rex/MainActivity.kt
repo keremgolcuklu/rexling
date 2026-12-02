@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable internal fun RexTheme(dark: Boolean,theme: AppTheme,tintWithTheme: Boolean=false,content: @Composable ()->Unit) {
     CompositionLocalProvider(LocalTerminalPalette provides theme.terminal) {
-        MaterialTheme(colorScheme=rexColorScheme(dark,theme.ui,theme.terminal,tintWithTheme),content=content)
+        MaterialTheme(colorScheme=rexColorScheme(dark,theme.ui,theme.terminal,tintWithTheme),typography=RexTypography,content=content)
     }
 }
 
@@ -1832,7 +1832,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     val background=lerp(appColors.surface,systemColors.surfaceContainer,blend)
     if(coverNavigation) AppGestureBarContrast(if(blend==0f) !appDark else background.luminance()>.18f)
-    MaterialTheme(colorScheme=toolbarColors) {
+    MaterialTheme(colorScheme=toolbarColors,typography=RexTypography) {
         Box(Modifier.background(background).then(navigationPadding)) {content()}
     }
 }

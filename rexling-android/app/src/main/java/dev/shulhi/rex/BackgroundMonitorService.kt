@@ -165,13 +165,13 @@ class BackgroundMonitorService: Service() {
         if(key !in posted && posted.size>=32) cancel(posted.keys.first())
         val uri=destinations.issue(AlertDestination(profile.id,profile.endpoint,record.session,record.block,record.attentionKey,record.attentionVersion))
         val open=PendingIntent.getActivity(this,key.hashCode(),Intent(this,MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val title="${record.stateLabel} · ${record.label.ifBlank {record.program.label}}"
-        val text=listOf(profile.label,record.sessionLabel.ifBlank {record.session}).joinToString(" · ")
+        val copy=formatAttentionNotification(profile.label,record)
         val public=Notification.Builder(this,BackgroundAlerts.ATTENTION_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(if(record.state==ActivityState.DONE) "Rexling task finished" else "Rexling needs your attention").build()
         val builder=Notification.Builder(this,BackgroundAlerts.ATTENTION_CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(listOf(text,record.message).filter {it.isNotBlank()}.joinToString("\n")))
+            .setContentTitle(copy.title).setContentText(copy.contentText).setStyle(Notification.BigTextStyle().bigText(copy.bigText))
             .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .addAction(Notification.Action.Builder(null,"Open",open).build())
+        copy.subText?.let {builder.setSubText(it)}
         if(record.attentionKey.isNotBlank()) {
             val markSeenIntent=Intent(this,BackgroundMonitorService::class.java).setAction(ACTION_MARK_SEEN)
                 .putExtra(EXTRA_TAG,key).putExtra(EXTRA_ENDPOINT,profile.endpoint)
@@ -191,9 +191,10 @@ class BackgroundMonitorService: Service() {
         val dismiss=PendingIntent.getService(this,tag.hashCode() xor 0x3c3c,dismissIntent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title=item.title.ifBlank {profile.label}
         val body=item.body.ifBlank {item.title}
+        val preview=body.lineSequence().firstOrNull {it.isNotBlank()}?.trim().orEmpty().ifBlank {body}
         val public=Notification.Builder(this,BackgroundAlerts.TERMINAL_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Rexling terminal notification").build()
         val builder=Notification.Builder(this,BackgroundAlerts.TERMINAL_CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentTitle(title).setContentText(preview).setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .addAction(Notification.Action.Builder(null,"Open",open).build())
             .addAction(Notification.Action.Builder(null,"Dismiss",dismiss).build())
