@@ -63,8 +63,8 @@ private fun SettingsSquircleBadge(
     )
     Box(
         Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.5.dp))
             .background(Brush.verticalGradient(listOf(top, tint))),
         contentAlignment = Alignment.Center,
     ) {
@@ -86,11 +86,11 @@ private fun RexSettingsRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (subtitle.isBlank()) 50.dp else 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = if (subtitle.isBlank()) 10.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SettingsSquircleBadge(badgeColor, icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -145,8 +145,8 @@ private fun RexSettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.78f else 0.96f),
-        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.28f else 0.38f)),
+        color = groupedCardSurface(dark),
+        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.24f else 0.22f)),
     ) {
         Column(content = content)
     }
@@ -168,7 +168,7 @@ internal fun RexSettingsSection(title: String, content: @Composable ColumnScope.
 @Composable
 private fun RexSettingsDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 63.dp, end = 16.dp),
+        modifier = Modifier.padding(start = 58.dp, end = 16.dp),
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
     )
@@ -292,15 +292,21 @@ private fun <T> RexSegmentRow(
     DrawerSheet(onClose) {dismiss->
         val colors=MaterialTheme.colorScheme
         val dark=colors.surface.luminance()<=.5f
-        Column(frost.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+        val sheetShape=BottomSheetDefaults.ExpandedShape
+        Column(
+            frost
+                .background(groupedSheetCanvas(dark).copy(alpha=0.94f),sheetShape)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        ) {
             DrawerHandle(dismiss)
-            // Prominent header: large left title on root, symmetric circular glass back & close on subpages
+            // Unified centered header across root and subpages
             Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
                 if(page==null) {
                     Text(
                         "Settings",
-                        Modifier.align(Alignment.CenterStart),
-                        style=SettingsType.title,
+                        Modifier.align(Alignment.Center),
+                        style=SettingsType.subpageTitle,
                         color=colors.onSurface,
                     )
                 } else {
@@ -399,46 +405,41 @@ private fun <T> RexSegmentRow(
                     }
                 } else when(page) {
                     null -> {
-                        val appearanceSummary=listOf(appearanceLabel,themeName).filter {it.isNotBlank()}.joinToString(" · ")
                         RexSettingsGroup {
                             RexSettingsRow(
                                 title="Appearance",
-                                subtitle=appearanceSummary.ifBlank {"Theme, tint, top bar & titles"},
                                 badgeColor=Color(0xFF3B82F6),
-                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
+                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(15.dp),Color.White)},
+                                trailingText=appearanceLabel,
                                 onClick={navigate(SettingsPage.APPEARANCE)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
                                 title="Terminal",
-                                subtitle="Font, padding, cursor, shaders & selection",
                                 badgeColor=Color(0xFFF59E0B),
-                                icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
+                                icon={Text("Aa",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Color.White)},
                                 onClick={navigate(SettingsPage.TERMINAL)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
                                 title="Tabs & Panes",
-                                subtitle="Tab bar, multi-pane layout & dimming",
                                 badgeColor=Color(0xFF14B8A6),
-                                icon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(17.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(15.dp),Color.White)},
                                 onClick={navigate(SettingsPage.LAYOUT)},
                             )
                         }
                         RexSettingsGroup {
                             RexSettingsRow(
                                 title="Keyboard",
-                                subtitle="Toolbar, Enter behavior & shortcuts",
                                 badgeColor=Color(0xFF475569),
-                                icon={ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(17.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(15.dp),Color.White)},
                                 onClick={navigate(SettingsPage.KEYBOARD)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
                                 title="Connections & Bell",
-                                subtitle="Network, SSH keys, alerts & ports",
                                 badgeColor=Color(0xFF9333EA),
-                                icon={ChromeSymbol(ChromeIcon.SERVER,Modifier.size(17.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.SERVER,Modifier.size(15.dp),Color.White)},
                                 badgeCount=serverCount.takeIf {it>0},
                                 onClick={navigate(SettingsPage.CONNECTIONS)},
                             )
@@ -446,16 +447,15 @@ private fun <T> RexSegmentRow(
                         RexSettingsGroup {
                             RexSettingsRow(
                                 title="General",
-                                subtitle="Power & experimental features",
                                 badgeColor=Color(0xFF6B7280),
-                                icon={ChromeSymbol(ChromeIcon.SETTINGS,Modifier.size(17.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.SETTINGS,Modifier.size(15.dp),Color.White)},
                                 onClick={navigate(SettingsPage.GENERAL)},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
                                 title="About Rexling",
                                 badgeColor=Color(0xFFEC4899),
-                                icon={Text("i",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Color.White)},
+                                icon={Text("i",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Color.White)},
                                 trailingText=versionLabel,
                                 onClick=onAbout,
                             )
@@ -1053,8 +1053,8 @@ private fun <T> RexSegmentRow(
                         .fillMaxWidth()
                         .padding(horizontal=16.dp,vertical=10.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
-                        .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),RoundedCornerShape(999.dp))
+                        .background(groupedCardSurface(dark))
+                        .border(0.5.dp,colors.outlineVariant.copy(alpha=if(dark) 0.24f else 0.26f),RoundedCornerShape(999.dp))
                         .padding(horizontal=14.dp,vertical=11.dp),
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(9.dp),

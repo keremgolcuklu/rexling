@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,6 +144,12 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
     }
 }
 
+internal fun groupedSheetCanvas(dark: Boolean): Color =
+    if (dark) Color(0xFF12151C) else Color(0xFFF2F2F7)
+
+internal fun groupedCardSurface(dark: Boolean): Color =
+    if (dark) Color(0xFF1C2029) else Color.White
+
 @Composable internal fun SheetGlassButton(
     icon: ChromeIcon,
     contentDescription: String,
@@ -156,8 +163,8 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
         modifier
             .size(36.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(colors.onSurface.copy(alpha = if (dark) 0.10f else 0.06f))
-            .border(0.5.dp, colors.onSurface.copy(alpha = if (dark) 0.14f else 0.10f), androidx.compose.foundation.shape.CircleShape)
+            .background(if (dark) colors.onSurface.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.88f))
+            .border(0.5.dp, if (dark) colors.onSurface.copy(alpha = 0.14f) else colors.outlineVariant.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape)
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -173,27 +180,38 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
     subtitle: String?=null,surfaceColor: Color=Color.Transparent,showClose: Boolean=true,dismissEnabled: Boolean=true,headerActions: @Composable RowScope.()->Unit={},content: @Composable ColumnScope.()->Unit) {
     val localHaze=remember {HazeState()}
     val shape=BottomSheetDefaults.ExpandedShape
+    val dark=MaterialTheme.colorScheme.surface.luminance()<=.5f
     // Built outside the sheet on purpose: drawerFrost redraws when its host window draws, and inside the
     // sheet that host is the sheet's own window, which then redraws itself every frame while open.
     val frost=if(!fixed) Modifier.drawerFrost(hazeState,shape)
         else Modifier.paneFrost(hazeState ?: localHaze,shape,edge=false,opacity=.72f,blur=24.dp)
-    val surface=if(surfaceColor==Color.Transparent) frost else Modifier.background(surfaceColor,shape).then(frost)
+    val surface=if(surfaceColor==Color.Transparent) frost.background(groupedSheetCanvas(dark).copy(alpha=0.94f),shape)
+        else Modifier.background(surfaceColor,shape).then(frost)
     DrawerSheet(onClose,animated=!fixed,dismissEnabled=dismissEnabled) {dismiss->
         androidx.activity.compose.BackHandler(enabled=onBack!=null && dismissEnabled) {onBack?.invoke()}
         Column(surface.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp),
-                verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(12.dp),
-            ) {
-                onBack?.let {SheetGlassButton(ChromeIcon.LEFT,backDescription,enabled=dismissEnabled,onClick=it)}
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
+                onBack?.let {
+                    SheetGlassButton(
+                        ChromeIcon.LEFT,
+                        backDescription,
+                        Modifier.align(Alignment.CenterStart),
+                        enabled=dismissEnabled,
+                        onClick=it,
+                    )
+                }
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal=48.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally,
+                    verticalArrangement=Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         title,
-                        style=if(onBack==null && subtitle==null) SettingsType.title else SettingsType.subpageTitle,
+                        style=SettingsType.subpageTitle,
                         color=MaterialTheme.colorScheme.onSurface,
+                        textAlign=TextAlign.Center,
                         maxLines=1,
                         overflow=TextOverflow.Ellipsis,
                     )
@@ -202,13 +220,20 @@ private val LocalDrawerPull=staticCompositionLocalOf<DrawerPull?> {null}
                             subtitle,
                             style=SettingsType.detail,
                             color=MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign=TextAlign.Center,
                             maxLines=1,
                             overflow=TextOverflow.Ellipsis,
                         )
                     }
                 }
-                headerActions()
-                if(showClose) SheetGlassButton(ChromeIcon.CLOSE,closeDescription,enabled=dismissEnabled,onClick=dismiss)
+                Row(
+                    Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                ) {
+                    headerActions()
+                    if(showClose) SheetGlassButton(ChromeIcon.CLOSE,closeDescription,enabled=dismissEnabled,onClick=dismiss)
+                }
             }
             content()
         }

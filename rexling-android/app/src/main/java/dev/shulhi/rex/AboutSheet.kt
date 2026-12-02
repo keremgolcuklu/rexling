@@ -27,6 +27,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,23 +82,33 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
 ) {
     val colors=MaterialTheme.colorScheme
     val dark=colors.surface.luminance()<=.5f
-    val cardShape=RoundedCornerShape(16.dp)
-    val cardBg=colors.onSurface.copy(alpha=if(dark) 0.06f else 0.04f)
-    val cardBorder=colors.outlineVariant.copy(alpha=if(dark) 0.20f else 0.25f)
-    Column(Modifier.fillMaxWidth().heightIn(max=640.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+    val cardShape=RoundedCornerShape(18.dp)
+    val cardBg=groupedCardSurface(dark)
+    val cardBorder=colors.outlineVariant.copy(alpha=if(dark) 0.24f else 0.22f)
+    Column(Modifier.fillMaxWidth().heightIn(max=640.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         if(showHeader) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Text("About",Modifier.weight(1f),style=SettingsType.row,fontWeight=FontWeight.Bold)
             ChromeButton(ChromeIcon.CLOSE,"Close about",onClick=onClose)
         }
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-            Image(painterResource(R.drawable.rexlink_dinosaur),contentDescription=null,
-                modifier=Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(4.dp))
-            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.app_name),fontSize=24.sp,fontWeight=FontWeight.Bold)
-                Text(stringResource(R.string.app_subtitle),fontSize=12.sp,color=colors.onSurfaceVariant)
-            }
+        Column(
+            Modifier.fillMaxWidth().padding(top=4.dp,bottom=2.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.spacedBy(6.dp),
+        ) {
+            Image(
+                painterResource(R.drawable.rexlink_dinosaur),
+                contentDescription=null,
+                modifier=Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .border(0.5.dp,cardBorder,RoundedCornerShape(18.dp))
+                    .padding(4.dp),
+            )
+            Text(stringResource(R.string.app_name),fontSize=22.sp,fontWeight=FontWeight.Bold,color=colors.onSurface)
+            Text(stringResource(R.string.app_subtitle),fontSize=13.sp,color=colors.onSurfaceVariant,textAlign=TextAlign.Center)
         }
-        Text("VERSION INFO",style=SettingsType.section.copy(fontSize=11.sp,letterSpacing=0.8.sp),color=colors.onSurfaceVariant)
+        Text("VERSION INFO",Modifier.padding(start=14.dp),style=SettingsType.section.copy(fontSize=11.sp,letterSpacing=0.8.sp),color=colors.onSurfaceVariant)
         Column(
             Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(0.5.dp,cardBorder,cardShape).padding(horizontal=16.dp,vertical=12.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp),
@@ -109,7 +120,7 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
             BuildInfoRow("System",info.system)
         }
         if(hosts.isNotEmpty()) {
-            Text("HOSTS",style=SettingsType.section.copy(fontSize=11.sp,letterSpacing=0.8.sp),color=colors.onSurfaceVariant)
+            Text("HOSTS",Modifier.padding(start=14.dp),style=SettingsType.section.copy(fontSize=11.sp,letterSpacing=0.8.sp),color=colors.onSurfaceVariant)
             Column(
                 Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(0.5.dp,cardBorder,cardShape).padding(horizontal=16.dp,vertical=12.dp),
                 verticalArrangement=Arrangement.spacedBy(10.dp),
@@ -170,13 +181,34 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
                 }
             }
         }
-        Column {
-            TextButton(onClick={onOpen(AppBuildInfo.repository)}) {Text("Source code on GitHub")}
-            TextButton(onClick={onOpen("${AppBuildInfo.repository}/blob/main/LICENSE")}) {Text("Apache License 2.0")}
-            TextButton(onClick={onOpen("${AppBuildInfo.repository}/blob/main/THIRD_PARTY_NOTICES.md")}) {Text("Open-source notices")}
+        Column(
+            Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(0.5.dp,cardBorder,cardShape),
+        ) {
+            AboutLinkRow("Source code on GitHub") {onOpen(AppBuildInfo.repository)}
+            HorizontalDivider(Modifier.padding(horizontal=16.dp),thickness=0.5.dp,color=cardBorder)
+            AboutLinkRow("Apache License 2.0") {onOpen("${AppBuildInfo.repository}/blob/main/LICENSE")}
+            HorizontalDivider(Modifier.padding(horizontal=16.dp),thickness=0.5.dp,color=cardBorder)
+            AboutLinkRow("Open-source notices") {onOpen("${AppBuildInfo.repository}/blob/main/THIRD_PARTY_NOTICES.md")}
         }
-        Text("Built with Kotlin, Jetpack Compose, Rust and libghostty-vt.",fontSize=12.sp,color=colors.onSurfaceVariant)
-        Text("Provided on a best-effort basis, without warranty.",fontSize=12.sp,color=colors.onSurfaceVariant)
+        Column(
+            Modifier.fillMaxWidth().padding(top=2.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.spacedBy(2.dp),
+        ) {
+            Text("Built with Kotlin, Jetpack Compose, Rust and libghostty-vt.",fontSize=12.sp,color=colors.onSurfaceVariant,textAlign=TextAlign.Center)
+            Text("Provided on a best-effort basis, without warranty.",fontSize=12.sp,color=colors.onSurfaceVariant,textAlign=TextAlign.Center)
+        }
+    }
+}
+
+@Composable private fun AboutLinkRow(label: String,onClick: ()->Unit) {
+    val colors=MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick).padding(horizontal=16.dp,vertical=13.dp),
+        verticalAlignment=Alignment.CenterVertically,
+    ) {
+        Text(label,Modifier.weight(1f),style=SettingsType.row,color=colors.onSurface)
+        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(14.dp),colors.onSurfaceVariant.copy(alpha=0.5f))
     }
 }
 
