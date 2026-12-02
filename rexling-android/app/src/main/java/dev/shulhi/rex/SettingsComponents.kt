@@ -23,13 +23,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object SettingsType {
-    val title=TextStyle(fontSize=20.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold)
+    val title=TextStyle(fontSize=22.sp,lineHeight=28.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.3).sp)
+    val subpageTitle=TextStyle(fontSize=18.sp,lineHeight=24.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.2).sp)
     val paneTitle=TextStyle(fontSize=13.sp,lineHeight=16.sp,fontWeight=FontWeight.SemiBold)
     val paneDetail=TextStyle(fontSize=11.sp,lineHeight=14.sp,fontWeight=FontWeight.Normal)
-    val row=TextStyle(fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
+    val row=TextStyle(fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
     val body=TextStyle(fontSize=14.sp,lineHeight=20.sp)
-    val detail=TextStyle(fontSize=12.sp,lineHeight=18.sp)
-    val section=detail.copy(fontWeight=FontWeight.SemiBold)
+    val detail=TextStyle(fontSize=12.5.sp,lineHeight=17.sp)
+    val section=TextStyle(fontSize=12.sp,lineHeight=16.sp,fontWeight=FontWeight.SemiBold,letterSpacing=0.4.sp)
 }
 
 @Composable internal fun SettingsHeader(title: String,closeDescription: String,onClose: ()->Unit,subtitle: String?=null) {
@@ -44,18 +45,29 @@ internal object SettingsType {
 
 @Composable internal fun SettingsSection(title: String,compact: Boolean=true,content: @Composable ColumnScope.()->Unit) {
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(title,Modifier.padding(start=4.dp),style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
+        Text(
+            title.uppercase(),
+            Modifier.padding(start=14.dp),
+            style=SettingsType.section,
+            color=MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         SettingsCard(compact=compact) {Column(Modifier.fillMaxWidth(),content=content)}
     }
 }
 
 @Composable internal fun SettingsCard(modifier: Modifier=Modifier,compact: Boolean=true,content: @Composable ()->Unit) {
-    Surface(modifier,shape=RoundedCornerShape(if(compact) 12.dp else 20.dp),
-        color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f),content=content)
+    val colors=MaterialTheme.colorScheme
+    Surface(
+        modifier,
+        shape=RoundedCornerShape(if(compact) 18.dp else 22.dp),
+        color=colors.surfaceContainerHigh.copy(alpha=.82f),
+        border=androidx.compose.foundation.BorderStroke(0.5.dp,colors.outlineVariant.copy(alpha=.35f)),
+        content=content,
+    )
 }
 
 @Composable internal fun SettingsDivider() {
-    HorizontalDivider(Modifier.padding(start=64.dp,end=16.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.5f))
+    HorizontalDivider(Modifier.padding(horizontal=16.dp),thickness=0.5.dp,color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.32f))
 }
 
 internal enum class SettingsGlyph { APPEARANCE,FONT,ALERTS,UPLOAD,INFO,SERVER,COMMAND,NETWORK,KEY }

@@ -7,10 +7,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -22,9 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -40,10 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private enum class SettingsPage(val title: String) {
-    GENERAL("General"),
-    CONNECTIONS("Connections & Bell"),
+    APPEARANCE("Appearance"),
+    TERMINAL("Terminal"),
     LAYOUT("Tabs & Panes"),
     KEYBOARD("Keyboard"),
+    CONNECTIONS("Connections & Bell"),
+    GENERAL("General"),
 }
 
 @Composable
@@ -51,11 +55,17 @@ private fun SettingsSquircleBadge(
     tint: Color,
     icon: @Composable () -> Unit,
 ) {
+    val top = Color(
+        red = (tint.red + (1f - tint.red) * 0.16f).coerceIn(0f, 1f),
+        green = (tint.green + (1f - tint.green) * 0.16f).coerceIn(0f, 1f),
+        blue = (tint.blue + (1f - tint.blue) * 0.16f).coerceIn(0f, 1f),
+        alpha = tint.alpha,
+    )
     Box(
         Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(tint),
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(top, tint))),
         contentAlignment = Alignment.Center,
     ) {
         icon()
@@ -67,6 +77,7 @@ private fun RexSettingsRow(
     title: String,
     badgeColor: Color,
     icon: @Composable () -> Unit,
+    subtitle: String = "",
     trailingText: String = "",
     badgeCount: Int? = null,
     onClick: () -> Unit,
@@ -75,34 +86,43 @@ private fun RexSettingsRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         SettingsSquircleBadge(badgeColor, icon)
-        Text(
-            title,
-            Modifier.weight(1f),
-            style = SettingsType.row,
-            fontWeight = FontWeight.Normal,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = SettingsType.row,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = SettingsType.detail,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (badgeCount != null && badgeCount > 0) {
             Box(
                 Modifier
                     .clip(CircleShape)
-                    .background(colors.onSurface.copy(alpha = 0.09f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .background(colors.primaryContainer)
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
             ) {
                 Text(
                     badgeCount.toString(),
                     style = SettingsType.detail,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onPrimaryContainer,
                 )
             }
         } else if (trailingText.isNotBlank()) {
@@ -114,7 +134,7 @@ private fun RexSettingsRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(14.dp), colors.onSurfaceVariant.copy(alpha = 0.55f))
+        ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(14.dp), colors.onSurfaceVariant.copy(alpha = 0.5f))
     }
 }
 
@@ -122,24 +142,97 @@ private fun RexSettingsRow(
 private fun RexSettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() <= .5f
-    val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        color = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.72f else 0.92f),
-        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.25f else 0.35f)),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.78f else 0.96f),
+        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = if (dark) 0.28f else 0.38f)),
     ) {
         Column(content = content)
     }
 }
 
 @Composable
+private fun RexSettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(
+            title.uppercase(),
+            Modifier.padding(start = 14.dp),
+            style = SettingsType.section,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        RexSettingsGroup(content = content)
+    }
+}
+
+@Composable
 private fun RexSettingsDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 56.dp),
+        modifier = Modifier.padding(start = 63.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
     )
+}
+
+@Composable
+private fun RexSettingsInsetDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+    )
+}
+
+@Composable
+private fun RexToggleRow(
+    title: String,
+    subtitle: String = "",
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = SettingsType.row, color = colors.onSurface)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = SettingsType.detail, color = colors.onSurfaceVariant)
+            }
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun <T> RexSegmentRow(
+    title: String,
+    subtitle: String = "",
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = SettingsType.row, color = colors.onSurface)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = SettingsType.detail, color = colors.onSurfaceVariant)
+            }
+        }
+        PreferenceSegments(options, selected, label, onSelect = onSelect)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,87 +272,101 @@ private fun RexSettingsDivider() {
         val dark=colors.surface.luminance()<=.5f
         Column(frost.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
             DrawerHandle(dismiss)
-            // Rex iOS style centered header with circular glass back & close buttons
-            Box(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=16.dp,vertical=4.dp)) {
-                if(page!=null) {
+            // Prominent header: large left title on root, centered subpage title with glass back pill
+            Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=18.dp,vertical=4.dp)) {
+                if(page==null) {
+                    Text(
+                        "Settings",
+                        Modifier.align(Alignment.CenterStart),
+                        style=SettingsType.title,
+                        color=colors.onSurface,
+                    )
+                } else {
                     Row(
                         Modifier
                             .align(Alignment.CenterStart)
                             .clip(CircleShape)
                             .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
+                            .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),CircleShape)
                             .clickable(role=Role.Button) {page=null}
-                            .padding(start=8.dp,end=12.dp,top=7.dp,bottom=7.dp),
+                            .padding(start=9.dp,end=13.dp,top=7.dp,bottom=7.dp),
                         verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(4.dp),
                     ) {
                         ChromeSymbol(ChromeIcon.LEFT,Modifier.size(14.dp),colors.onSurface)
-                        Text("Settings",style=SettingsType.detail,fontWeight=FontWeight.Medium,color=colors.onSurface)
+                        Text("Settings",style=SettingsType.detail,fontWeight=FontWeight.SemiBold,color=colors.onSurface)
                     }
+                    Text(
+                        page?.title.orEmpty(),
+                        Modifier.align(Alignment.Center),
+                        style=SettingsType.subpageTitle,
+                        color=colors.onSurface,
+                    )
                 }
-                Text(
-                    page?.title ?: "Settings",
-                    Modifier.align(Alignment.Center),
-                    style=SettingsType.row,
-                    fontWeight=FontWeight.SemiBold,
-                    color=colors.onSurface,
-                )
                 Box(
                     Modifier
                         .align(Alignment.CenterEnd)
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
                         .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),CircleShape)
                         .clickable(role=Role.Button,onClick=dismiss),
                     contentAlignment=Alignment.Center,
                 ) {
-                    ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(15.dp),colors.onSurface)
+                    ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(16.dp),colors.onSurface)
                 }
             }
 
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max=560.dp)
+                    .heightIn(max=580.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal=16.dp)
-                    .padding(top=10.dp,bottom=12.dp),
-                verticalArrangement=Arrangement.spacedBy(14.dp),
+                    .padding(top=10.dp,bottom=14.dp),
+                verticalArrangement=Arrangement.spacedBy(18.dp),
             ) {
                 val trimmed=query.trim()
                 if(page==null && trimmed.isNotBlank()) {
                     data class SearchEntry(val title: String,val subtitle: String,val keywords: String,val badge: Color,val onOpen: ()->Unit)
                     val entries=listOf(
-                        SearchEntry("Appearance","Themes and light or dark mode","theme light dark color",Color(0xFF3B82F6),onAppearance),
-                        SearchEntry("Font size","Terminal text size by window width","font text size",Color(0xFFF59E0B),onFont),
+                        SearchEntry("Theme & Color Scheme","Themes, light or dark mode","theme light dark color scheme",Color(0xFF3B82F6),onAppearance),
+                        SearchEntry("Tint with theme","Tint app surfaces with active terminal theme","tint theme surface appearance",Color(0xFF3B82F6)) {page=SettingsPage.APPEARANCE},
+                        SearchEntry("Compact top bar & Immersive","Header density, status bar, generated titles","header compact immersive title generated",Color(0xFF3B82F6)) {page=SettingsPage.APPEARANCE},
+                        SearchEntry("Font & Text Size","Terminal text size by window width","font text size typography",Color(0xFFF59E0B),onFont),
+                        SearchEntry("Line height & Padding","Terminal line spacing and edge margins","line height padding margin spacing",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
+                        SearchEntry("Cursor style & Shaders","Block, bar, underline, blink, comet/blaze trails","cursor style blink shader comet warp sweep blaze tapered rainbow",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
+                        SearchEntry("Selection & Copy","Copy on selection, animation, rounded corners","selection copy clipboard haptic animation corners",Color(0xFFF59E0B)) {page=SettingsPage.TERMINAL},
                         SearchEntry("Floating glass tab bar","iOS-style floating tab pill","tab bar pill floating glass",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
+                        SearchEntry("Fade unfocused panes","Dim inactive panes in multi-pane mode","fade unfocused dim inactive pane split",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
                         SearchEntry("Tabs & Panes","Tab bar position, split panes, floating dock","tab pane split float dock",Color(0xFF14B8A6)) {page=SettingsPage.LAYOUT},
-                        SearchEntry("Terminal bell","Visual glow, haptic pulse, bell sound","bell visual haptic sound flash",Color(0xFF8B5CF6)) {page=SettingsPage.CONNECTIONS},
-                        SearchEntry("Background alerts","Task completions and OSC 9/777 notifications","alert notification osc",Color(0xFF8B5CF6),onAlerts),
+                        SearchEntry("Keyboard toolbar","Customize buttons, Cmd key, pinned shortcuts","keyboard toolbar cmd shortcut",Color(0xFF475569),onToolbar),
+                        SearchEntry("Keyboard & Enter","Enter sends, adaptive Enter, arrow joystick","enter joystick shift keyboard",Color(0xFF475569)) {page=SettingsPage.KEYBOARD},
+                        SearchEntry("Ctrl shortcut buttons","Customize Ctrl keys and sequences","ctrl shortcut",Color(0xFF475569),onControlItems),
+                        SearchEntry("Neovim shortcuts","Customize floating radial key menu","neovim vim wheel",Color(0xFF475569),onNeovim),
                         SearchEntry("Network","Built-in Tailscale and control server","tailscale network vpn headscale",Color(0xFF8B5CF6),onNetwork),
                         SearchEntry("SSH keys","Save and reuse private keys across servers","ssh key auth",Color(0xFF8B5CF6),onSshKeys),
-                        SearchEntry("Keyboard toolbar","Customize buttons, Cmd key, pinned shortcuts","keyboard toolbar cmd shortcut",Color(0xFF64748B),onToolbar),
-                        SearchEntry("Keyboard & Enter","Enter sends, adaptive Enter, arrow joystick","enter joystick shift keyboard",Color(0xFF64748B)) {page=SettingsPage.KEYBOARD},
-                        SearchEntry("Ctrl shortcut buttons","Customize Ctrl keys and sequences","ctrl shortcut",Color(0xFF64748B),onControlItems),
-                        SearchEntry("Neovim shortcuts","Customize floating radial key menu","neovim vim wheel",Color(0xFF64748B),onNeovim),
-                        SearchEntry("Compact top bar & Immersive","Header density, status bar, keep screen awake","header compact immersive awake",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
-                        SearchEntry("Port forwarding policy","Local port conflict behavior","port forward",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
+                        SearchEntry("Background alerts","Task completions and OSC 9/777 notifications","alert notification osc",Color(0xFF8B5CF6),onAlerts),
+                        SearchEntry("Terminal bell","Visual glow, haptic pulse, bell sound","bell visual haptic sound flash",Color(0xFF8B5CF6)) {page=SettingsPage.CONNECTIONS},
+                        SearchEntry("Port forwarding policy","Local port conflict behavior","port forward tunnel localhost",Color(0xFF8B5CF6)) {page=SettingsPage.CONNECTIONS},
+                        SearchEntry("Keep screen awake","Foreground screen sleep behavior","awake sleep screen power",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
+                        SearchEntry("Codex title attention","Experimental Codex action-required detection","codex experimental attention",Color(0xFF6B7280)) {page=SettingsPage.GENERAL},
                         SearchEntry("About Rexling","Version, build and project information","about version",Color(0xFFEC4899),onAbout),
                     )
                     val matches=entries.filter {
                         it.title.contains(trimmed,true) || it.subtitle.contains(trimmed,true) || it.keywords.contains(trimmed,true)
                     }
                     if(matches.isEmpty()) {
-                        Text("No matching settings.",Modifier.padding(horizontal=8.dp,vertical=16.dp),style=SettingsType.detail,color=colors.onSurfaceVariant)
+                        Text("No matching settings.",Modifier.padding(horizontal=8.dp,vertical=18.dp),style=SettingsType.detail,color=colors.onSurfaceVariant)
                     } else {
                         RexSettingsGroup {
                             matches.forEachIndexed {idx,entry->
                                 if(idx>0) RexSettingsDivider()
                                 RexSettingsRow(
                                     title=entry.title,
+                                    subtitle=entry.subtitle,
                                     badgeColor=entry.badge,
                                     icon={ChromeSymbol(ChromeIcon.SEARCH,Modifier.size(16.dp),Color.White)},
-                                    trailingText="",
                                     onClick={query="";entry.onOpen()},
                                 )
                             }
@@ -267,201 +374,174 @@ private fun RexSettingsDivider() {
                     }
                 } else when(page) {
                     null -> {
-                        RexSettingsGroup {
-                            RexSettingsRow(
-                                title="General",
-                                badgeColor=Color(0xFF6B7280),
-                                icon={ChromeSymbol(ChromeIcon.SETTINGS,Modifier.size(16.dp),Color.White)},
-                                onClick={page=SettingsPage.GENERAL},
-                            )
-                            RexSettingsDivider()
-                            RexSettingsRow(
-                                title="Connections & Bell",
-                                badgeColor=Color(0xFF9333EA),
-                                icon={ChromeSymbol(ChromeIcon.SERVER,Modifier.size(16.dp),Color.White)},
-                                badgeCount=serverCount.takeIf {it>0},
-                                onClick={page=SettingsPage.CONNECTIONS},
-                            )
-                        }
+                        val appearanceSummary=listOf(appearanceLabel,themeName).filter {it.isNotBlank()}.joinToString(" · ")
                         RexSettingsGroup {
                             RexSettingsRow(
                                 title="Appearance",
+                                subtitle=appearanceSummary.ifBlank {"Theme, tint, top bar & titles"},
                                 badgeColor=Color(0xFF3B82F6),
-                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(16.dp),Color.White)},
-                                trailingText=appearanceLabel,
-                                onClick=onAppearance,
+                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
+                                onClick={page=SettingsPage.APPEARANCE},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
-                                title="Font & Text Size",
+                                title="Terminal",
+                                subtitle="Font, padding, cursor, shaders & selection",
                                 badgeColor=Color(0xFFF59E0B),
-                                icon={Text("Aa",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Color.White)},
-                                trailingText=themeName,
-                                onClick=onFont,
+                                icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
+                                onClick={page=SettingsPage.TERMINAL},
                             )
                             RexSettingsDivider()
                             RexSettingsRow(
                                 title="Tabs & Panes",
+                                subtitle="Tab bar, multi-pane layout & dimming",
                                 badgeColor=Color(0xFF14B8A6),
-                                icon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(16.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.SPLIT,Modifier.size(17.dp),Color.White)},
                                 onClick={page=SettingsPage.LAYOUT},
                             )
                         }
                         RexSettingsGroup {
                             RexSettingsRow(
                                 title="Keyboard",
+                                subtitle="Toolbar, Enter behavior & shortcuts",
                                 badgeColor=Color(0xFF475569),
-                                icon={ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(16.dp),Color.White)},
+                                icon={ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(17.dp),Color.White)},
                                 onClick={page=SettingsPage.KEYBOARD},
+                            )
+                            RexSettingsDivider()
+                            RexSettingsRow(
+                                title="Connections & Bell",
+                                subtitle="Network, SSH keys, alerts & ports",
+                                badgeColor=Color(0xFF9333EA),
+                                icon={ChromeSymbol(ChromeIcon.SERVER,Modifier.size(17.dp),Color.White)},
+                                badgeCount=serverCount.takeIf {it>0},
+                                onClick={page=SettingsPage.CONNECTIONS},
                             )
                         }
                         RexSettingsGroup {
                             RexSettingsRow(
+                                title="General",
+                                subtitle="Power & experimental features",
+                                badgeColor=Color(0xFF6B7280),
+                                icon={ChromeSymbol(ChromeIcon.SETTINGS,Modifier.size(17.dp),Color.White)},
+                                onClick={page=SettingsPage.GENERAL},
+                            )
+                            RexSettingsDivider()
+                            RexSettingsRow(
                                 title="About Rexling",
                                 badgeColor=Color(0xFFEC4899),
-                                icon={Text("i",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Color.White)},
+                                icon={Text("i",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Color.White)},
                                 trailingText=versionLabel,
                                 onClick=onAbout,
                             )
                         }
                     }
 
-                    SettingsPage.GENERAL -> {
-                        SettingsSection("Display",compact=true) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Compact top bar",style=SettingsType.paneTitle)
-                                PreferenceSegments(CompactHeaderMode.entries,compactHeaderMode,{it.label},showCheck=true,onSelect=onCompactHeaderMode)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(immersiveStatusBar,role=Role.Switch,onValueChange=onImmersiveStatusBar)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Immersive mode",style=SettingsType.row)
-                                    Text("Hide the Android status bar. Swipe down from the top to show it briefly.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=immersiveStatusBar,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(tintWithTheme,role=Role.Switch,onValueChange=onTintWithTheme)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Tint with theme",style=SettingsType.row)
-                                    Text("Subtly tint app surfaces and bars with the active terminal theme.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=tintWithTheme,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(fadeUnfocusedPanes,role=Role.Switch,onValueChange=onFadeUnfocusedPanes)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Fade unfocused panes",style=SettingsType.row)
-                                    Text("Softly dim inactive panes when viewing multiple panes side by side.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=fadeUnfocusedPanes,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(preferGeneratedTitles,role=Role.Switch,onValueChange=onPreferGeneratedTitles)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Prefer generated titles",style=SettingsType.row)
-                                    Text("Show the running program name instead of long shell or OSC window titles.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=preferGeneratedTitles,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)) {
-                                Text("Keep screen awake",style=SettingsType.row)
-                                Text("Applies while Rexling is in the foreground.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                KeepScreenAwake.entries.forEach {mode->
-                                    Row(Modifier.fillMaxWidth().selectable(mode==keepScreenAwake,role=Role.RadioButton,onClick={onKeepScreenAwake(mode)}).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                                        RadioButton(selected=mode==keepScreenAwake,onClick=null)
-                                        Column(Modifier.padding(start=8.dp)) {
-                                            Text(mode.label,style=SettingsType.row)
-                                            Text(mode.detail,style=SettingsType.detail,color=colors.onSurfaceVariant)
+                    SettingsPage.APPEARANCE -> {
+                        RexSettingsSection("Theme") {
+                            RexSettingsRow(
+                                title="Theme & Color Scheme",
+                                subtitle=listOf(appearanceLabel,themeName).filter {it.isNotBlank()}.joinToString(" · "),
+                                badgeColor=Color(0xFF3B82F6),
+                                icon={ChromeSymbol(if(dark) ChromeIcon.MOON else ChromeIcon.SUN,Modifier.size(17.dp),Color.White)},
+                                onClick=onAppearance,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Tint with theme",
+                                subtitle="Subtly tint app surfaces and bars with the active terminal theme.",
+                                checked=tintWithTheme,
+                                onCheckedChange=onTintWithTheme,
+                            )
+                        }
+                        RexSettingsSection("Chrome & Titles") {
+                            RexSegmentRow(
+                                title="Compact top bar",
+                                options=CompactHeaderMode.entries,
+                                selected=compactHeaderMode,
+                                label={it.label},
+                                onSelect=onCompactHeaderMode,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Immersive mode",
+                                subtitle="Hide the Android status bar. Swipe down from the top to show it briefly.",
+                                checked=immersiveStatusBar,
+                                onCheckedChange=onImmersiveStatusBar,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Prefer generated titles",
+                                subtitle="Show the running program name instead of long shell or OSC window titles.",
+                                checked=preferGeneratedTitles,
+                                onCheckedChange=onPreferGeneratedTitles,
+                            )
+                        }
+                    }
+
+                    SettingsPage.TERMINAL -> {
+                        RexSettingsSection("Typography & Layout") {
+                            RexSettingsRow(
+                                title="Font & Text Size",
+                                subtitle="Adjust terminal text size per window width",
+                                badgeColor=Color(0xFFF59E0B),
+                                icon={Text("Aa",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Color.White)},
+                                onClick=onFont,
+                            )
+                            RexSettingsInsetDivider()
+                            RexSegmentRow(
+                                title="Line height",
+                                options=TerminalLineHeight.entries,
+                                selected=terminalLineHeight,
+                                label={it.label},
+                                onSelect=onTerminalLineHeight,
+                            )
+                            RexSettingsInsetDivider()
+                            RexSegmentRow(
+                                title="Terminal padding",
+                                options=TerminalPaddingMode.entries,
+                                selected=terminalPadding,
+                                label={it.label},
+                                onSelect=onTerminalPadding,
+                            )
+                        }
+                        RexSettingsSection("Cursor") {
+                            RexSegmentRow(
+                                title="Cursor style",
+                                options=TerminalCursorStyle.entries,
+                                selected=terminalCursorStyle,
+                                label={it.label},
+                                onSelect=onTerminalCursorStyle,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Blinking cursor",
+                                subtitle="Allow the terminal cursor to blink when requested by the program.",
+                                checked=terminalCursorBlink,
+                                onCheckedChange=onTerminalCursorBlink,
+                            )
+                            RexSettingsInsetDivider()
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),
+                                verticalArrangement=Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        Text("Cursor shaders",style=SettingsType.row,color=colors.onSurface)
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.primaryContainer)
+                                                .padding(horizontal=6.dp,vertical=2.dp),
+                                        ) {
+                                            Text("BETA",fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=0.5.sp,color=colors.onPrimaryContainer)
                                         }
                                     }
-                                }
-                            }
-                        }
-                        SettingsSection("Terminal",compact=true) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Terminal padding",style=SettingsType.paneTitle)
-                                PreferenceSegments(TerminalPaddingMode.entries,terminalPadding,{it.label},showCheck=true,onSelect=onTerminalPadding)
-                            }
-                            SettingsDivider()
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Line height",style=SettingsType.paneTitle)
-                                PreferenceSegments(TerminalLineHeight.entries,terminalLineHeight,{it.label},showCheck=false,onSelect=onTerminalLineHeight)
-                            }
-                            SettingsDivider()
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Cursor style",style=SettingsType.paneTitle)
-                                PreferenceSegments(TerminalCursorStyle.entries,terminalCursorStyle,{it.label},showCheck=false,onSelect=onTerminalCursorStyle)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(terminalCursorBlink,role=Role.Switch,onValueChange=onTerminalCursorBlink)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Blinking cursor",style=SettingsType.row)
-                                    Text("Allow the terminal cursor to blink when requested by the program.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=terminalCursorBlink,onCheckedChange=null)
-                            }
-                        }
-                        SettingsSection("Selection",compact=true) {
-                            Row(Modifier.fillMaxWidth().toggleable(copyOnSelection,role=Role.Switch,onValueChange=onCopyOnSelection)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Copy on selection",style=SettingsType.row)
-                                    Text("Automatically copy selected terminal text to the clipboard with haptic feedback.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=copyOnSelection,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(playAnimationOnCopy,role=Role.Switch,onValueChange=onPlayAnimationOnCopy)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Play animation on copy",style=SettingsType.row)
-                                    Text("Subtle shimmer and micro-pulse across copied text.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=playAnimationOnCopy,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(roundedSelectionCorners,role=Role.Switch,onValueChange=onRoundedSelectionCorners)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Rounded selection corners",style=SettingsType.row)
-                                    Text("Softly round the corners of terminal text highlights.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=roundedSelectionCorners,onCheckedChange=null)
-                            }
-                        }
-                        SettingsSection("Port forwarding",compact=true) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp)) {
-                                Text("When the phone port is in use",style=SettingsType.row)
-                                Text("Prefer the remote port number. Only Rexling forwards can be replaced.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                PortConflictPolicy.entries.forEach {choice->
-                                    Row(Modifier.fillMaxWidth().selectable(PortForwards.policy==choice,role=Role.RadioButton,onClick={PortForwards.changePolicy(choice)}).padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                                        RadioButton(selected=PortForwards.policy==choice,onClick=null)
-                                        Text(choice.label,Modifier.padding(start=8.dp),style=SettingsType.row)
-                                    }
-                                }
-                            }
-                        }
-                        SettingsSection("Experimental",compact=true) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                                    Text("Cursor shaders",style=SettingsType.row)
-                                    Text("Animated motion trail when the terminal cursor jumps or moves.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                    Text(
+                                        "Animated motion trail when the terminal cursor jumps or moves.",
+                                        style=SettingsType.detail,
+                                        color=colors.onSurfaceVariant,
+                                    )
                                 }
                                 val rows=listOf(
                                     listOf(TerminalCursorShader.OFF,TerminalCursorShader.COMET,TerminalCursorShader.WARP,TerminalCursorShader.SWEEP),
@@ -471,7 +551,7 @@ private fun RexSettingsDivider() {
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                         rowItems.forEach {preset->
                                             val selected=preset==terminalCursorShader
-                                            val pillShape=RoundedCornerShape(10.dp)
+                                            val pillShape=RoundedCornerShape(11.dp)
                                             Box(
                                                 Modifier
                                                     .weight(1f)
@@ -479,11 +559,11 @@ private fun RexSettingsDivider() {
                                                     .background(if(selected) colors.primaryContainer else colors.onSurface.copy(alpha=if(dark) 0.08f else 0.05f))
                                                     .border(
                                                         width=if(selected) 1.dp else 0.5.dp,
-                                                        color=if(selected) colors.primary.copy(alpha=0.6f) else colors.outlineVariant.copy(alpha=0.35f),
+                                                        color=if(selected) colors.primary.copy(alpha=0.55f) else colors.outlineVariant.copy(alpha=0.35f),
                                                         shape=pillShape,
                                                     )
                                                     .selectable(selected=selected,role=Role.RadioButton,onClick={onTerminalCursorShader(preset)})
-                                                    .padding(vertical=8.dp),
+                                                    .padding(vertical=9.dp),
                                                 contentAlignment=Alignment.Center,
                                             ) {
                                                 Text(
@@ -498,132 +578,190 @@ private fun RexSettingsDivider() {
                                     }
                                 }
                             }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(value=codexTitleAttention,role=Role.Switch,onValueChange=onCodexTitleAttention)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Codex title attention",style=SettingsType.row)
-                                    Text("Use Codex’s explicit Action Required title when its status stays Working. Depends on Codex’s title format.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=codexTitleAttention,onCheckedChange=null)
-                            }
+                        }
+                        RexSettingsSection("Selection & Copy") {
+                            RexToggleRow(
+                                title="Copy on selection",
+                                subtitle="Automatically copy selected terminal text to the clipboard with haptic feedback.",
+                                checked=copyOnSelection,
+                                onCheckedChange=onCopyOnSelection,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Play animation on copy",
+                                subtitle="Subtle shimmer and micro-pulse across copied text.",
+                                checked=playAnimationOnCopy,
+                                onCheckedChange=onPlayAnimationOnCopy,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Rounded selection corners",
+                                subtitle="Softly round the corners of terminal text highlights.",
+                                checked=roundedSelectionCorners,
+                                onCheckedChange=onRoundedSelectionCorners,
+                            )
                         }
                     }
 
                     SettingsPage.LAYOUT -> {
-                        SettingsSection("Tab bar style",compact=true) {
-                            Row(Modifier.fillMaxWidth().toggleable(floatingTabBar,role=Role.Switch,onValueChange=onFloatingTabBar)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Floating glass tab bar",style=SettingsType.row)
-                                    Text("Use Rex iOS-style floating frosted-glass capsule for bottom tabs.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=floatingTabBar,onCheckedChange=null)
-                            }
+                        RexSettingsSection("Style") {
+                            RexToggleRow(
+                                title="Floating glass tab bar",
+                                subtitle="Use Rex iOS-style floating frosted-glass capsule for bottom tabs.",
+                                checked=floatingTabBar,
+                                onCheckedChange=onFloatingTabBar,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Fade unfocused panes",
+                                subtitle="Softly dim inactive panes when viewing multiple panes side by side.",
+                                checked=fadeUnfocusedPanes,
+                                onCheckedChange=onFadeUnfocusedPanes,
+                            )
                         }
                         TabLayoutPreferences(tabLayouts,tabWidth,onTabLayout)
                         PaneLayoutPreferences(paneLayouts,paneOrientation,onPaneLayout,minimizeFloatingPanes,onMinimizeFloatingPanes)
                     }
 
                     SettingsPage.KEYBOARD -> {
-                        SettingsSection("Keyboard",compact=true) {
+                        RexSettingsSection("Toolbar") {
                             SettingsRow("Keyboard toolbar","Customize buttons, Cmd key, and pinned shortcuts",SettingsGlyph.COMMAND,onToolbar)
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(toolbarWithKeyboardOnly,role=Role.Switch,onValueChange=onToolbarWithKeyboardOnly)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Show toolbar only with keyboard",style=SettingsType.row)
-                                    Text("Hide the key row when the keyboard closes.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=toolbarWithKeyboardOnly,onCheckedChange=null)
-                            }
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Show toolbar only with keyboard",
+                                subtitle="Hide the key row when the keyboard closes.",
+                                checked=toolbarWithKeyboardOnly,
+                                onCheckedChange=onToolbarWithKeyboardOnly,
+                            )
                             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) {
-                                SettingsDivider()
-                                Row(Modifier.fillMaxWidth().toggleable(toolbarSystemColors,role=Role.Switch,onValueChange=onToolbarSystemColors)
-                                    .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                        Text("Use system colors for toolbar",style=SettingsType.row)
-                                        Text("Fade to Android’s light or dark palette when the keyboard opens.",
-                                            style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                    }
-                                    Switch(checked=toolbarSystemColors,onCheckedChange=null)
-                                }
+                                RexSettingsInsetDivider()
+                                RexToggleRow(
+                                    title="Use system colors for toolbar",
+                                    subtitle="Fade to Android’s light or dark palette when the keyboard opens.",
+                                    checked=toolbarSystemColors,
+                                    onCheckedChange=onToolbarSystemColors,
+                                )
                             }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(arrowJoystickEnabled,role=Role.Switch,onValueChange=onArrowJoystick)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Use joystick for arrows",style=SettingsType.row)
-                                    Text(if(arrowJoystickEnabled) "Hold and slide; double-tap for arrow buttons" else "Tap for arrow buttons",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=arrowJoystickEnabled,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(enterSubmits,role=Role.Switch,onValueChange=onEnterSubmits)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Keyboard Enter sends",style=SettingsType.row)
-                                    Text(if(enterSubmits) "Submits, like a hardware Enter. Hold toolbar Shift for a newline." else "A newline. Programs such as Claude Code insert a line instead of submitting.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=enterSubmits,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(separateSendAndNewline,role=Role.Switch,onValueChange=onSeparateSendAndNewline)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Adaptive toolbar Enter",style=SettingsType.row)
-                                    Text("In Claude Code, Codex, OpenCode, and Pi, the toolbar offers the action your Android Enter key doesn’t.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=separateSendAndNewline,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(hideKeyboardAfterSending,role=Role.Switch,onValueChange=onHideKeyboardAfterSending)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Hide keyboard after sending",style=SettingsType.row)
-                                    Text("After sending with the toolbar, or with Android Enter when Keyboard Enter sends is on.",
-                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                }
-                                Switch(checked=hideKeyboardAfterSending,onCheckedChange=null)
-                            }
-                            SettingsDivider()
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Ctrl shortcuts",style=SettingsType.paneTitle)
-                                Text("Open the ^ shortcut list with",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                PreferenceSegments(ControlShortcutGesture.entries,shortcutGesture,
-                                    {if(it==ControlShortcutGesture.HOLD) "Hold" else "Double tap"},showCheck=true,onSelect=onShortcutGesture)
-                            }
-                            SettingsDivider()
+                        }
+                        RexSettingsSection("Input & Enter") {
+                            RexToggleRow(
+                                title="Use joystick for arrows",
+                                subtitle=if(arrowJoystickEnabled) "Hold and slide; double-tap for arrow buttons" else "Tap for arrow buttons",
+                                checked=arrowJoystickEnabled,
+                                onCheckedChange=onArrowJoystick,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Keyboard Enter sends",
+                                subtitle=if(enterSubmits) "Submits, like a hardware Enter. Hold toolbar Shift for a newline." else "A newline. Programs such as Claude Code insert a line instead of submitting.",
+                                checked=enterSubmits,
+                                onCheckedChange=onEnterSubmits,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Adaptive toolbar Enter",
+                                subtitle="In Claude Code, Codex, OpenCode, and Pi, the toolbar offers the action your Android Enter key doesn’t.",
+                                checked=separateSendAndNewline,
+                                onCheckedChange=onSeparateSendAndNewline,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Hide keyboard after sending",
+                                subtitle="After sending with the toolbar, or with Android Enter when Keyboard Enter sends is on.",
+                                checked=hideKeyboardAfterSending,
+                                onCheckedChange=onHideKeyboardAfterSending,
+                            )
+                        }
+                        RexSettingsSection("Shortcuts") {
+                            RexSegmentRow(
+                                title="Ctrl shortcuts",
+                                subtitle="Open the ^ shortcut list with",
+                                options=ControlShortcutGesture.entries,
+                                selected=shortcutGesture,
+                                label={if(it==ControlShortcutGesture.HOLD) "Hold" else "Double tap"},
+                                onSelect=onShortcutGesture,
+                            )
+                            RexSettingsInsetDivider()
                             SettingsRow("Ctrl shortcut buttons","Customize keys and key sequences",SettingsGlyph.COMMAND,onControlItems)
-                            SettingsDivider()
+                            RexSettingsInsetDivider()
                             SettingsRow("Neovim shortcuts","Customize the floating key menu",SettingsGlyph.COMMAND,onNeovim)
                         }
                     }
 
                     SettingsPage.CONNECTIONS -> {
-                        SettingsSection("Connections",compact=true) {
+                        RexSettingsSection("Connections") {
                             SettingsRow("Network","Built-in Tailscale and control server",SettingsGlyph.NETWORK,onNetwork)
-                            SettingsDivider()
+                            RexSettingsInsetDivider()
                             SettingsRow("SSH keys","Save and reuse private keys across servers",SettingsGlyph.KEY,onSshKeys)
-                            SettingsDivider()
+                            RexSettingsInsetDivider()
                             SettingsRow("Background alerts","Task completions and attention alerts",SettingsGlyph.ALERTS,onAlerts)
                         }
-                        SettingsSection("Terminal bell",compact=true) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Text("Bell behavior",style=SettingsType.row)
-                                Text("Subtle pane edge glow and haptic pulse when a program rings BEL.",style=SettingsType.detail,color=colors.onSurfaceVariant)
-                                PreferenceSegments(TerminalBellMode.entries,terminalBellMode,{it.label},showCheck=true,onSelect=onTerminalBellMode)
-                            }
-                            SettingsDivider()
-                            Row(Modifier.fillMaxWidth().toggleable(terminalBellSound,role=Role.Switch,onValueChange=onTerminalBellSound)
-                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                    Text("Play bell sound",style=SettingsType.row)
-                                    Text("Play the system notification tone on terminal bell.",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                        RexSettingsSection("Terminal bell") {
+                            RexSegmentRow(
+                                title="Bell behavior",
+                                subtitle="Subtle pane edge glow and haptic pulse when a program rings BEL.",
+                                options=TerminalBellMode.entries,
+                                selected=terminalBellMode,
+                                label={it.label},
+                                onSelect=onTerminalBellMode,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Play bell sound",
+                                subtitle="Play the system notification tone on terminal bell.",
+                                checked=terminalBellSound,
+                                onCheckedChange=onTerminalBellSound,
+                            )
+                        }
+                        RexSettingsSection("Port forwarding") {
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text("When the phone port is in use",style=SettingsType.row,color=colors.onSurface)
+                                Text("Prefer the remote port number. Only Rexling forwards can be replaced.",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                PortConflictPolicy.entries.forEach {choice->
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                            .selectable(PortForwards.policy==choice,role=Role.RadioButton,onClick={PortForwards.changePolicy(choice)})
+                                            .padding(vertical=6.dp,horizontal=4.dp),
+                                        verticalAlignment=Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(selected=PortForwards.policy==choice,onClick=null)
+                                        Text(choice.label,Modifier.padding(start=10.dp),style=SettingsType.row,color=colors.onSurface)
+                                    }
                                 }
-                                Switch(checked=terminalBellSound,onCheckedChange=null)
                             }
+                        }
+                    }
+
+                    SettingsPage.GENERAL -> {
+                        RexSettingsSection("Power") {
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text("Keep screen awake",style=SettingsType.row,color=colors.onSurface)
+                                Text("Applies while Rexling is in the foreground.",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                KeepScreenAwake.entries.forEach {mode->
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                            .selectable(mode==keepScreenAwake,role=Role.RadioButton,onClick={onKeepScreenAwake(mode)})
+                                            .padding(vertical=6.dp,horizontal=4.dp),
+                                        verticalAlignment=Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(selected=mode==keepScreenAwake,onClick=null)
+                                        Column(Modifier.padding(start=10.dp)) {
+                                            Text(mode.label,style=SettingsType.row,color=colors.onSurface)
+                                            Text(mode.detail,style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        RexSettingsSection("Experimental") {
+                            RexToggleRow(
+                                title="Codex title attention",
+                                subtitle="Use Codex’s explicit Action Required title when its status stays Working. Depends on Codex’s title format.",
+                                checked=codexTitleAttention,
+                                onCheckedChange=onCodexTitleAttention,
+                            )
                         }
                     }
                 }
@@ -634,24 +772,24 @@ private fun RexSettingsDivider() {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal=16.dp,vertical=8.dp)
+                        .padding(horizontal=16.dp,vertical=10.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
                         .border(0.5.dp,colors.onSurface.copy(alpha=if(dark) 0.14f else 0.10f),RoundedCornerShape(999.dp))
-                        .padding(horizontal=14.dp,vertical=10.dp),
+                        .padding(horizontal=14.dp,vertical=11.dp),
                     verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    horizontalArrangement=Arrangement.spacedBy(9.dp),
                 ) {
                     ChromeSymbol(ChromeIcon.SEARCH,Modifier.size(16.dp),colors.onSurfaceVariant)
                     Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart) {
                         if(query.isEmpty()) {
-                            Text("Search Settings",style=SettingsType.row,color=colors.onSurfaceVariant)
+                            Text("Search Settings",style=SettingsType.row,fontWeight=FontWeight.Normal,color=colors.onSurfaceVariant)
                         }
                         BasicTextField(
                             value=query,
                             onValueChange={query=it},
                             singleLine=true,
-                            textStyle=SettingsType.row.copy(color=colors.onSurface),
+                            textStyle=SettingsType.row.copy(fontWeight=FontWeight.Normal,color=colors.onSurface),
                             cursorBrush=SolidColor(colors.primary),
                             modifier=Modifier.fillMaxWidth(),
                         )
@@ -704,9 +842,9 @@ private fun RexSettingsDivider() {
         }
         ProfileDivider()
         Row(Modifier.fillMaxWidth().toggleable(minimizeFloatingPanes,role=Role.Switch,onValueChange=onMinimizeFloatingPanes)
-            .padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                Text("Minimize floating panes",style=SettingsType.paneTitle)
+            .padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text("Minimize floating panes",style=SettingsType.row)
                 Text("Show floating panes in a corner dock. Swipe between tiled panes.",style=SettingsType.detail,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -719,23 +857,25 @@ private fun paneLayoutLabel(multiple: Boolean)=if(multiple) "Multiple panes" els
 
 @Composable private fun PreferenceProfiles(title: String,description: String,modifier: Modifier=Modifier,content: @Composable ColumnScope.()->Unit) {
     val colors=MaterialTheme.colorScheme
-    val border=colors.outlineVariant.copy(alpha=.65f)
-    Surface(modifier.fillMaxWidth(),
-        shape=RoundedCornerShape(16.dp),color=colors.surface,border=BorderStroke(.5.dp,border)) {
-        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.padding(horizontal=4.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                Text(title,style=SettingsType.paneTitle,color=colors.primary)
-                Text(description,style=SettingsType.detail,color=colors.onSurfaceVariant)
-            }
-            Surface(shape=RoundedCornerShape(12.dp),color=colors.surfaceVariant.copy(alpha=.25f),border=BorderStroke(.5.dp,border)) {
-                Column(Modifier.fillMaxWidth(),content=content)
-            }
+    val dark=colors.surface.luminance()<=.5f
+    Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.padding(horizontal=14.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Text(title.uppercase(),style=SettingsType.section,color=colors.onSurfaceVariant)
+            Text(description,style=SettingsType.detail,color=colors.onSurfaceVariant)
+        }
+        Surface(
+            modifier=Modifier.fillMaxWidth(),
+            shape=RoundedCornerShape(18.dp),
+            color=colors.surfaceContainerHigh.copy(alpha=if(dark) 0.78f else 0.96f),
+            border=BorderStroke(0.5.dp,colors.outlineVariant.copy(alpha=if(dark) 0.28f else 0.38f)),
+        ) {
+            Column(Modifier.fillMaxWidth(),content=content)
         }
     }
 }
 
 @Composable private fun ProfileDivider() {
-    HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.65f))
+    HorizontalDivider(Modifier.padding(horizontal=16.dp),thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.30f))
 }
 
 @Composable private fun TabLayoutProfile(profile: TabWidthClass,layout: TabBarLayout,current: Boolean,widthDp: Int,
@@ -747,11 +887,11 @@ private fun paneLayoutLabel(multiple: Boolean)=if(multiple) "Multiple panes" els
     }
     val summary=if(layout.side) "${layout.position.label} tabs · ${layout.style.label.lowercase()}" else "Bottom tabs"
     PreferenceProfile(profile.title,summary,current,expanded,onToggle,description,icon={TabWidthGlyph(profile,expanded)}) {
-        Text("Position",style=SettingsType.paneTitle)
+        Text("Position",style=SettingsType.paneTitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
         PreferenceSegments(TabBarPosition.entries,layout.position,{it.label}) {onChange(layout.copy(position=it))}
         if(layout.side) {
-            Spacer(Modifier.height(2.dp))
-            Text("Sidebar style",style=SettingsType.paneTitle)
+            Spacer(Modifier.height(4.dp))
+            Text("Sidebar style",style=SettingsType.paneTitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
             PreferenceSegments(TabRailStyle.entries,layout.style,{it.label}) {onChange(layout.copy(style=it))}
         }
         Text(if(current && widthDp>0) "${profile.range} · This window is $widthDp dp" else profile.range,
@@ -762,16 +902,16 @@ private fun paneLayoutLabel(multiple: Boolean)=if(multiple) "Multiple panes" els
 @Composable private fun PreferenceProfile(title: String,summary: String,current: Boolean,expanded: Boolean,
     onToggle: ()->Unit,description: String?=null,icon: @Composable ()->Unit,content: @Composable ColumnScope.()->Unit) {
     val colors=MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(if(expanded) colors.surface else Color.Transparent)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onToggle)
-            .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}.padding(horizontal=12.dp,vertical=12.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            .semantics {stateDescription=if(expanded) "Expanded" else "Collapsed"}.padding(horizontal=14.dp,vertical=13.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             icon()
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text(title,style=SettingsType.paneTitle)
+                    Text(title,style=SettingsType.row,color=colors.onSurface)
                     if(current) Surface(shape=RoundedCornerShape(6.dp),color=colors.primaryContainer,contentColor=colors.onPrimaryContainer) {
-                        Text("Now",Modifier.padding(horizontal=6.dp,vertical=1.dp),style=SettingsType.paneDetail)
+                        Text("Now",Modifier.padding(horizontal=6.dp,vertical=1.dp),style=SettingsType.paneDetail,fontWeight=FontWeight.SemiBold)
                     }
                 }
                 description?.let {Text(it,style=SettingsType.detail,color=colors.onSurfaceVariant)}
@@ -779,22 +919,53 @@ private fun paneLayoutLabel(multiple: Boolean)=if(multiple) "Multiple panes" els
             }
             ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(16.dp).rotate(if(expanded) 180f else 0f),colors.onSurfaceVariant)
         }
-        if(expanded) Column(Modifier.fillMaxWidth().padding(start=62.dp,end=12.dp,bottom=12.dp),
+        if(expanded) Column(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,bottom=14.dp),
             verticalArrangement=Arrangement.spacedBy(6.dp),content=content)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Sleek iOS/Rex-style pill segmented control with an elevated active thumb. */
 @Composable internal fun <T> PreferenceSegments(options: List<T>,selected: T,label: (T)->String,showCheck: Boolean=false,onSelect: (T)->Unit) {
     val colors=MaterialTheme.colorScheme
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed {index,option->
+    val dark=colors.surface.luminance()<=.5f
+    val trackShape=RoundedCornerShape(12.dp)
+    val thumbShape=RoundedCornerShape(9.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(trackShape)
+            .background(colors.onSurface.copy(alpha=if(dark) 0.10f else 0.06f))
+            .border(0.5.dp,colors.outlineVariant.copy(alpha=if(dark) 0.22f else 0.28f),trackShape)
+            .padding(3.dp),
+        horizontalArrangement=Arrangement.spacedBy(3.dp),
+        verticalAlignment=Alignment.CenterVertically,
+    ) {
+        options.forEach {option->
             val active=option==selected
-            SegmentedButton(selected=active,onClick={onSelect(option)},
-                shape=SegmentedButtonDefaults.itemShape(index,options.size),icon={if(showCheck) SegmentedButtonDefaults.Icon(active)},
-                colors=SegmentedButtonDefaults.colors(activeContainerColor=colors.primaryContainer,activeContentColor=colors.onPrimaryContainer)) {
-                Text(label(option),style=SettingsType.paneDetail,fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal,
-                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .then(
+                        if(active) Modifier
+                            .shadow(if(dark) 2.dp else 3.dp,thumbShape,clip=false)
+                            .clip(thumbShape)
+                            .background(if(dark) colors.surfaceBright else colors.surface)
+                            .border(0.5.dp,colors.outlineVariant.copy(alpha=if(dark) 0.35f else 0.25f),thumbShape)
+                        else Modifier.clip(thumbShape),
+                    )
+                    .selectable(selected=active,role=Role.RadioButton,onClick={onSelect(option)})
+                    .padding(horizontal=6.dp,vertical=8.dp),
+                contentAlignment=Alignment.Center,
+            ) {
+                Text(
+                    label(option),
+                    style=SettingsType.detail,
+                    fontWeight=if(active) FontWeight.SemiBold else FontWeight.Medium,
+                    color=if(active) colors.onSurface else colors.onSurfaceVariant,
+                    textAlign=TextAlign.Center,
+                    maxLines=1,
+                    overflow=TextOverflow.Ellipsis,
+                )
             }
         }
     }
