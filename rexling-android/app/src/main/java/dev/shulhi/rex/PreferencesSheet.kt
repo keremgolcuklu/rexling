@@ -265,6 +265,8 @@ private fun <T> RexSegmentRow(
     terminalFontFamily: TerminalFontFamily=TerminalFontFamily.JETBRAINS_NERD,onTerminalFontFamily: (TerminalFontFamily)->Unit={},
     terminalLigatures: Boolean=false,onTerminalLigatures: (Boolean)->Unit={},
     terminalSmoothScrolling: Boolean=true,onTerminalSmoothScrolling: (Boolean)->Unit={},
+    matchProgramBackgrounds: Boolean=false,onMatchProgramBackgrounds: (Boolean)->Unit={},
+    floatingNetworkDiagnostics: Boolean=false,onFloatingNetworkDiagnostics: (Boolean)->Unit={},
     preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     keyboardSuggestions: Boolean=false,onKeyboardSuggestions: (Boolean)->Unit={},
     keepKeyboardOpen: Boolean=false,onKeepKeyboardOpen: (Boolean)->Unit={},
@@ -523,6 +525,13 @@ private fun <T> RexSegmentRow(
                                 subtitle="Show the running program name instead of long shell or OSC window titles.",
                                 checked=preferGeneratedTitles,
                                 onCheckedChange=onPreferGeneratedTitles,
+                            )
+                            RexSettingsInsetDivider()
+                            RexToggleRow(
+                                title="Match program backgrounds",
+                                subtitle="Color the padding around a terminal with the background a full-screen program paints.",
+                                checked=matchProgramBackgrounds,
+                                onCheckedChange=onMatchProgramBackgrounds,
                             )
                         }
                     }
@@ -972,7 +981,14 @@ private fun <T> RexSegmentRow(
                                 }
                             }
                         }
-                        RexSettingsSection("Experimental") {
+                        RexSettingsSection("Developer & Experimental") {
+                            RexToggleRow(
+                                title="Network diagnostics overlay",
+                                subtitle="Float the active host, transport path, latency, and dimensions over the workspace.",
+                                checked=floatingNetworkDiagnostics,
+                                onCheckedChange=onFloatingNetworkDiagnostics,
+                            )
+                            RexSettingsInsetDivider()
                             RexToggleRow(
                                 title="Codex title attention",
                                 subtitle="Use Codex’s explicit Action Required title when its status stays Working. Depends on Codex’s title format.",

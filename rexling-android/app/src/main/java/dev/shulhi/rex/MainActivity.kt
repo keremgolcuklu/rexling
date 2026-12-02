@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
             LocalTerminalColorOptions provides TerminalColorOptions(model.improveTextContrast,model.forceThemePalette),
             LocalTerminalSelectionOptions provides TerminalSelectionOptions(model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners),
             LocalTerminalCursorOptions provides TerminalCursorOptions(model.terminalCursorStyle,model.terminalCursorForceStyle,model.terminalCursorBlinkSpeed,model.terminalCursorShader),
-            LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling),
+            LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling,model.matchProgramBackgrounds),
             LocalActivePaneHighlight provides model.activePaneHighlight,
             LocalFadeUnfocusedPanes provides model.fadeUnfocusedPanes,
             LocalKeyboardSuggestions provides model.keyboardSuggestions,
@@ -838,6 +838,16 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                 cornerRadius=if(squarePaneCorners) 0.dp else 10.dp,
                             )
                         }
+                        if(model.floatingNetworkDiagnostics && !terminalSearchOpen && activeTerminalNotification==null) {
+                            val diagRows=model.hostDiagnostics()
+                            FloatingNetworkDiagnosticsOverlay(
+                                activeHost=diagRows.firstOrNull {it.active},
+                                hosts=diagRows,
+                                dimensions=client.screenDimensions,
+                                onClick={diagnosticsOpen=true},
+                                modifier=Modifier.align(Alignment.TopStart).offset {IntOffset(0,currentHeaderOverlap())}.padding(8.dp),
+                            )
+                        }
                         if(window!=null && singlePane!=null && !terminalSearchOpen && activeTerminalNotification==null) {
                             val cornerModifier=Modifier.align(Alignment.TopEnd).offset {IntOffset(0,currentHeaderOverlap())}.padding(6.dp)
                             if(showSinglePaneActions) {
@@ -1114,7 +1124,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
             model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
-            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorForceStyle,model.terminalCursorBlinkSpeed,model.terminalCursorShader,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling,model.preferGeneratedTitles,model.keyboardSuggestions,model.keepKeyboardOpen,model.openKeyboardManually,model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics,
+            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorForceStyle,model.terminalCursorBlinkSpeed,model.terminalCursorShader,model.terminalLineHeight,model.terminalFontFamily,model.terminalLigatures,model.terminalSmoothScrolling,model.matchProgramBackgrounds,model.floatingNetworkDiagnostics,model.preferGeneratedTitles,model.keyboardSuggestions,model.keepKeyboardOpen,model.openKeyboardManually,model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1240,6 +1250,12 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 })
                 add(CommandPaletteItem("setting:smooth-scrolling","Smooth Scrolling","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("scroll","smooth","history","terminal"),searchOnly=true,checked=model.terminalSmoothScrolling) {
                     model.changeTerminalSmoothScrolling(!model.terminalSmoothScrolling)
+                })
+                add(CommandPaletteItem("setting:match-program-bg","Match Program Backgrounds","",CommandCategory.SETTINGS,ChromeIcon.SUN,listOf("background","padding","program","neovim","theme"),searchOnly=true,checked=model.matchProgramBackgrounds) {
+                    model.changeMatchProgramBackgrounds(!model.matchProgramBackgrounds)
+                })
+                add(CommandPaletteItem("setting:network-overlay","Network Diagnostics Overlay","",CommandCategory.SETTINGS,ChromeIcon.SERVER,listOf("network","diagnostics","latency","rtt","hud","overlay","developer"),searchOnly=true,checked=model.floatingNetworkDiagnostics) {
+                    model.changeFloatingNetworkDiagnostics(!model.floatingNetworkDiagnostics)
                 })
                 add(CommandPaletteItem("setting:line-height","Line Height: ${model.terminalLineHeight.label}","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("typography","line","height","spacing","font"),searchOnly=true) {
                     model.changeTerminalLineHeight(model.terminalLineHeight.next())
@@ -1511,6 +1527,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         terminalFontFamily=model.terminalFontFamily,onTerminalFontFamily=model::changeTerminalFontFamily,
         terminalLigatures=model.terminalLigatures,onTerminalLigatures=model::changeTerminalLigatures,
         terminalSmoothScrolling=model.terminalSmoothScrolling,onTerminalSmoothScrolling=model::changeTerminalSmoothScrolling,
+        matchProgramBackgrounds=model.matchProgramBackgrounds,onMatchProgramBackgrounds=model::changeMatchProgramBackgrounds,
+        floatingNetworkDiagnostics=model.floatingNetworkDiagnostics,onFloatingNetworkDiagnostics=model::changeFloatingNetworkDiagnostics,
         preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         keyboardSuggestions=model.keyboardSuggestions,onKeyboardSuggestions=model::changeKeyboardSuggestions,
         keepKeyboardOpen=model.keepKeyboardOpen,onKeepKeyboardOpen=model::changeKeepKeyboardOpen,
@@ -1558,6 +1576,12 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     if(about) AboutSheet(
         hazeState=workspaceHaze,
+        hosts=model.hostDiagnostics(),
+        debugSummary=buildString {
+            appendLine("Active session: ${sessionLabel.orEmpty().ifBlank {"none"}}")
+            client.screenDimensions?.let {(c,r)->appendLine("Terminal grid: ${c}x${r}")}
+            append("Font: ${model.terminalFontFamily.label}, Shader: ${model.terminalCursorShader.label}")
+        },
         onBack=if(returnToPreferences) ({about=false;returnToPreferences=false;preferencesOpen=true}) else null,
     ) {about=false;returnToPreferences=false;preferencesPage=null}
     if(alerts) BackgroundAlertsDialog(

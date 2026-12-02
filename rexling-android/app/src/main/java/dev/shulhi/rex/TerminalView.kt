@@ -288,6 +288,46 @@ class TerminalView(context: Context) : View(context) {
                 invalidate()
             }
         }
+    var matchProgramBackgrounds: Boolean = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+    private fun effectiveBackground(frame: TerminalScreen): Int {
+        if (!matchProgramBackgrounds || frame.lines.isEmpty()) return palette.background
+        // Sample border cells (top/bottom rows + left/right columns) to detect a full-screen program's painted background.
+        var candidate = 0
+        var votes = 0
+        var total = 0
+        fun sample(cell: TerminalCell) {
+            total++
+            if (cell.attributes and 256 != 0) return
+            val bg = palette.background(cell)
+            if (bg == palette.background) return
+            if (votes == 0) { candidate = bg; votes = 1 }
+            else if (candidate == bg) votes++
+            else votes--
+        }
+        val rows = frame.lines.size
+        frame.lines.firstOrNull()?.forEach(::sample)
+        if (rows > 1) frame.lines.lastOrNull()?.forEach(::sample)
+        for (y in 1 until rows - 1) {
+            val line = frame.lines[y]
+            line.firstOrNull()?.let(::sample)
+            if (line.size > 1) line.lastOrNull()?.let(::sample)
+        }
+        if (total == 0 || votes <= 0) return palette.background
+        // Verify the winning candidate covers at least half of sampled border cells.
+        var exact = 0
+        fun verify(cell: TerminalCell) {
+            if (cell.attributes and 256 == 0 && palette.background(cell) == candidate) exact++
+        }
+        frame.lines.firstOrNull()?.forEach(::verify)
+        if (rows > 1) frame.lines.lastOrNull()?.forEach(::verify)
+        for (y in 1 until rows - 1) {
+            val line = frame.lines[y]
+            line.firstOrNull()?.let(::verify)
+            if (line.size > 1) line.lastOrNull()?.let(::verify)
+        }
+        return if (exact * 2 >= total) candidate else palette.background
+    }
     private fun resolvedCursorStyle(frame: TerminalScreen): Int {
         val preferred = when (cursorStyleOverride) {
             TerminalCursorStyle.AUTO -> frame.cursorStyle
@@ -440,7 +480,7 @@ class TerminalView(context: Context) : View(context) {
         val frame = selection?.frame ?: screen ?: return
         val saved = canvas.save()
         canvas.clipRect(0, 0, width, height)
-        canvas.drawColor(palette.background)
+        canvas.drawColor(effectiveBackground(frame))
         val visibleColumns = minOf(frame.columns, max(1, ceil(contentWidth / cellWidth).toInt()))
         val visibleRows = minOf(frame.rows, max(1, ceil(contentHeight / cellHeight).toInt()))
         android.os.Trace.beginSection("Rexlet.drawTerminal")

@@ -152,6 +152,7 @@ internal data class TerminalLayoutOptions(
     val fontFamily: TerminalFontFamily = TerminalFontFamily.JETBRAINS_NERD,
     val ligatures: Boolean = false,
     val smoothScrolling: Boolean = true,
+    val matchProgramBackgrounds: Boolean = false,
 )
 
 internal val LocalTerminalColorOptions = androidx.compose.runtime.compositionLocalOf { TerminalColorOptions() }

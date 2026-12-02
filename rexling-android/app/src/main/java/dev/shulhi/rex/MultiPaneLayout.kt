@@ -366,6 +366,7 @@ internal fun MultiPaneLayout(
                         view.terminalFontFamily=layoutOptions.fontFamily
                         view.fontLigatures=layoutOptions.ligatures
                         view.smoothScrolling=layoutOptions.smoothScrolling
+                        view.matchProgramBackgrounds=layoutOptions.matchProgramBackgrounds
                         view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                         view.textSp=fontSize
                         view.setTerminalPaddingDp(layoutOptions.padding.horizontalDp,layoutOptions.padding.topDp,if(floating) layoutOptions.padding.topDp else bottomPaddingDp)

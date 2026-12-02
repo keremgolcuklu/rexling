@@ -1,6 +1,7 @@
 package dev.shulhi.rex
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -179,6 +180,88 @@ internal fun NetworkDiagnosticsDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Compact floating HUD pill showing live host, transport path, RTT, and terminal dimensions. */
+@Composable
+internal fun FloatingNetworkDiagnosticsOverlay(
+    activeHost: HostDiagnosticRow?,
+    hosts: List<HostDiagnosticRow>,
+    dimensions: Pair<Int, Int>?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val host = activeHost ?: hosts.firstOrNull() ?: return
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() <= .5f
+    val connected = host.phase == "connected"
+    val dot = latencyDotColor(connected, host.rttMs, colors.onSurfaceVariant, colors.error)
+    val pillShape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .clip(pillShape)
+            .background(
+                if (dark) colors.surfaceContainerHigh.copy(alpha = 0.88f)
+                else colors.surface.copy(alpha = 0.90f),
+            )
+            .border(
+                0.75.dp,
+                colors.outlineVariant.copy(alpha = if (dark) 0.35f else 0.45f),
+                pillShape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Text(
+            host.server.label,
+            fontFamily = MonoUi,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            host.transport,
+            fontFamily = MonoUi,
+            fontSize = 10.sp,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Text(
+            when {
+                connected && host.rttMs != null -> "${host.rttMs}ms"
+                connected -> "ok"
+                else -> host.phase
+            },
+            fontFamily = MonoUi,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = dot,
+            maxLines = 1,
+        )
+        if (host.reconnectCount > 0) {
+            Text(
+                "↻${host.reconnectCount}",
+                fontFamily = MonoUi,
+                fontSize = 10.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (dimensions != null && dimensions.first > 0 && dimensions.second > 0) {
+            Text(
+                "${dimensions.first}×${dimensions.second}",
+                fontFamily = MonoUi,
+                fontSize = 10.sp,
+                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                maxLines = 1,
+            )
         }
     }
 }

@@ -345,6 +345,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var terminalSmoothScrolling by mutableStateOf(preferences.getBoolean("terminal_smooth_scrolling",true))
         private set
     internal fun changeTerminalSmoothScrolling(value: Boolean) {terminalSmoothScrolling=value;preferences.edit {putBoolean("terminal_smooth_scrolling",value)}}
+    internal var matchProgramBackgrounds by mutableStateOf(preferences.getBoolean("match_program_backgrounds",false))
+        private set
+    internal fun changeMatchProgramBackgrounds(value: Boolean) {matchProgramBackgrounds=value;preferences.edit {putBoolean("match_program_backgrounds",value)}}
+    internal var floatingNetworkDiagnostics by mutableStateOf(preferences.getBoolean("floating_network_diagnostics",false))
+        private set
+    internal fun changeFloatingNetworkDiagnostics(value: Boolean) {floatingNetworkDiagnostics=value;preferences.edit {putBoolean("floating_network_diagnostics",value)}}
     internal var preferGeneratedTitles by mutableStateOf(preferences.getBoolean("prefer_generated_titles",false))
         private set
     internal fun changePreferGeneratedTitles(value: Boolean) {preferGeneratedTitles=value;preferences.edit {putBoolean("prefer_generated_titles",value)}}
