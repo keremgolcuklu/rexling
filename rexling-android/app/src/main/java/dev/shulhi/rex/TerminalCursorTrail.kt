@@ -44,9 +44,37 @@ internal class TerminalCursorTrail {
     private val idx = IntArray(8)
     private val hull = IntArray(16)
 
+    val isActive: Boolean get() = active
+
     fun reset() {
         hasLast = false
         active = false
+    }
+
+    /** Explicitly trigger a one-shot jump trail between two rects (e.g. cross-pane focus switch). */
+    fun triggerJump(
+        shader: TerminalCursorShader,
+        from: RectF,
+        to: RectF,
+        nowMs: Long = SystemClock.uptimeMillis(),
+    ) {
+        if (shader == TerminalCursorShader.OFF) {
+            active = false
+            return
+        }
+        val dx = to.centerX() - from.centerX()
+        val dy = to.centerY() - from.centerY()
+        if (hypot(dx, dy) < 2f) {
+            active = false
+            return
+        }
+        fromRect.set(from)
+        toRect.set(to)
+        lastRect.set(to)
+        hasLast = true
+        startMs = nowMs
+        durationMs = (durationFor(shader, hypot(dx, dy)) * 1.15f).toLong().coerceIn(220L, 380L)
+        active = true
     }
 
     fun updateCursor(

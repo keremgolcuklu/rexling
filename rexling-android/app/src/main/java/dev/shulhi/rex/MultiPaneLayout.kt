@@ -3,6 +3,7 @@ package dev.shulhi.rex
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -201,6 +203,34 @@ internal fun MultiPaneLayout(
         }
     }
     val paneCoordinates=remember(session,window) {mutableMapOf<String,LayoutCoordinates>()}
+    val paneViews=remember(session,window) {HashMap<String,TerminalView>()}
+    var rootInWindow by remember {mutableStateOf(Offset.Zero)}
+    val crossPaneTrail=remember(session,window) {TerminalCursorTrail()}
+    var crossPaneTick by remember {mutableLongStateOf(0L)}
+    var prevFocused by remember(session,window) {mutableStateOf(focused)}
+    LaunchedEffect(focused,cursorOptions.shader) {
+        val old=prevFocused
+        prevFocused=focused
+        if(old.isNotBlank() && focused.isNotBlank() && old!=focused && cursorOptions.shader!=TerminalCursorShader.OFF) {
+            val from=android.graphics.RectF()
+            val to=android.graphics.RectF()
+            val gotFrom=paneViews[old]?.cursorRectInWindow(from)==true || paneCoordinates[old]?.takeIf {it.isAttached}?.boundsInWindow()?.let {b->
+                from.set(b.center.x-6f,b.center.y-10f,b.center.x+6f,b.center.y+10f);true
+            }==true
+            val gotTo=paneViews[focused]?.cursorRectInWindow(to)==true || paneCoordinates[focused]?.takeIf {it.isAttached}?.boundsInWindow()?.let {b->
+                to.set(b.center.x-6f,b.center.y-10f,b.center.x+6f,b.center.y+10f);true
+            }==true
+            if(gotFrom && gotTo) {
+                from.offset(-rootInWindow.x,-rootInWindow.y)
+                to.offset(-rootInWindow.x,-rootInWindow.y)
+                crossPaneTrail.triggerJump(cursorOptions.shader,from,to)
+                while(crossPaneTrail.isActive) {
+                    crossPaneTick=withFrameMillis {it}
+                }
+                crossPaneTick=0L
+            }
+        }
+    }
     val dropPane by rememberUpdatedState(onDrop)
     fun completeMove(source: String,drop: PaneDrop) {
         menuFor=null
@@ -212,7 +242,7 @@ internal fun MultiPaneLayout(
     val shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     val paneInset=2.dp
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().then(if(captureBackdrop) Modifier.hazeSource(hazeState) else Modifier)
-        .background(scheme.background).padding(paneInset)) {
+        .background(scheme.background).padding(paneInset).onGloballyPositioned {rootInWindow=it.boundsInWindow().topLeft}) {
         val visibleHeight=maxHeight
         val canAdjustFloat=paneActionsEnabled && selectedFloat?.layerId?.isNotBlank()==true && originalBounds!=null && zoomedFloat==null
         val viewportWidth=with(density) {maxWidth.toPx()}.coerceAtLeast(1f)
@@ -316,6 +346,7 @@ internal fun MultiPaneLayout(
                             (height-trim).coerceAtLeast(0.dp).roundToPx()
                     },topOcclusion={headerOverlap()-(paneInset+y+inset+1.5.dp).roundToPx()},pan=keyboardPan) {keyboardFocus.takeIf {live}},
                     update={view->
+                        if(!retiring) paneViews[pane.id]=view
                         if(floating && !retiring) floatingMotion?.trackView(pane.id,view)
                         imeHandoff.mount(pane,view)
                         view.onInputConnectionReady={if(live) imeHandoff.served(pane.id,view)}
@@ -532,6 +563,14 @@ internal fun MultiPaneLayout(
                 },contentAlignment=androidx.compose.ui.Alignment.Center) {
                 Box(Modifier.background(if(dragging) scheme.primary else scheme.outline.copy(alpha=.5f),androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
                     .then(if(horizontal) Modifier.size(2.dp,36.dp) else Modifier.size(36.dp,2.dp)))
+            }
+        }
+        if(crossPaneTick!=0L && cursorOptions.shader!=TerminalCursorShader.OFF) {
+            Canvas(Modifier.fillMaxSize().zIndex(99f)) {
+                val frameNow=crossPaneTick
+                if(frameNow!=0L) {
+                    crossPaneTrail.draw(drawContext.canvas.nativeCanvas,cursorOptions.shader,palette.accent,palette.dark,density.density)
+                }
             }
         }
     }

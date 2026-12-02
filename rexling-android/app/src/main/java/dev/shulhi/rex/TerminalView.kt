@@ -251,6 +251,49 @@ class TerminalView(context: Context) : View(context) {
             if (field != clamped) { field = clamped; metrics(); invalidate() }
         }
     private var appliedLineHeight: Float = 1.0f
+    private val windowLoc = IntArray(2)
+    /** Populates [out] with the current cursor (or anchor fallback) rect in window coordinates. */
+    internal fun cursorRectInWindow(out: RectF): Boolean {
+        if (!isAttachedToWindow || width <= 0 || height <= 0) return false
+        getLocationInWindow(windowLoc)
+        val frame = currentScreen
+        val cx = frame?.cursorX
+        val cy = frame?.cursorY
+        val cw = cellWidth.coerceAtLeast(8f)
+        val ch = cellHeight.coerceAtLeast(16f)
+        if (frame != null && cx != null && cy != null) {
+            val cell = frame.lines.getOrNull(cy)?.firstOrNull { it.x == cx && it.width > 0 }
+            val cursorWidth = max(1, cell?.width ?: 1) * cw
+            val effectiveStyle = when (cursorStyleOverride) {
+                TerminalCursorStyle.AUTO -> frame.cursorStyle
+                TerminalCursorStyle.BAR -> 0
+                TerminalCursorStyle.BLOCK -> 1
+                TerminalCursorStyle.UNDERLINE -> 2
+            }
+            val thickness = max(1f, resources.displayMetrics.density * 1.5f)
+            val x = cx * cw
+            val y = cy * ch
+            val cRight = if (effectiveStyle == 0) x + thickness else x + cursorWidth
+            val cTop = if (effectiveStyle == 2) y + ch - thickness else y
+            out.set(
+                windowLoc[0] + insetHorizontal + x,
+                windowLoc[1] + insetTop + cTop,
+                windowLoc[0] + insetHorizontal + cRight,
+                windowLoc[1] + insetTop + y + ch,
+            )
+            return true
+        }
+        // Fallback for TUI apps with hidden hardware cursor: use cursorAnchorY or bottom-left input row.
+        val anchorRow = frame?.cursorAnchorY ?: ((frame?.rows ?: 1) - 1).coerceAtLeast(0)
+        val y = (anchorRow * ch).coerceIn(0f, (contentHeight - ch).coerceAtLeast(0f))
+        out.set(
+            windowLoc[0] + insetHorizontal,
+            windowLoc[1] + insetTop + y,
+            windowLoc[0] + insetHorizontal + cw,
+            windowLoc[1] + insetTop + y + ch,
+        )
+        return true
+    }
     private var copyAnimRects: List<RectF> = emptyList()
     private val copyAnimBounds = RectF()
     private var copyAnimStartMs: Long = 0L
