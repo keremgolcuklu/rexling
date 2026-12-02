@@ -39,7 +39,7 @@ internal enum class TerminalLinkAction { OPEN, COPY_ADDRESS, SHARE }
 
 class TerminalView(context: Context) : View(context) {
     private var cursorLit=true
-    private fun cursorCanBlink(): Boolean = screen?.let {it.cursorBlinking && it.cursorX!=null && it.cursorY!=null && it.scroll.below==0L}==true && interactive && isAttachedToWindow && isShown && hasWindowFocus()
+    private fun cursorCanBlink(): Boolean = cursorBlinkEnabled && screen?.let {it.cursorBlinking && it.cursorX!=null && it.cursorY!=null && it.scroll.below==0L}==true && interactive && isAttachedToWindow && isShown && hasWindowFocus()
     private val cursorTick=object: Runnable {
         override fun run() {
             if(!cursorCanBlink()) {cursorLit=true;return}
@@ -237,6 +237,16 @@ class TerminalView(context: Context) : View(context) {
     var playAnimationOnCopy: Boolean = true
     var roundedSelectionCorners: Boolean = true
         set(value) { if (field != value) { field = value; if (selection != null) invalidate() } }
+    internal var cursorStyleOverride: TerminalCursorStyle = TerminalCursorStyle.AUTO
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var cursorBlinkEnabled: Boolean = true
+        set(value) { if (field != value) { field = value; refreshCursorBlink() } }
+    var lineHeightMultiplier: Float = 1.0f
+        set(value) {
+            val clamped = value.coerceIn(1.0f, 1.5f)
+            if (field != clamped) { field = clamped; metrics(); invalidate() }
+        }
+    private var appliedLineHeight: Float = 1.0f
     private var copyAnimRects: List<RectF> = emptyList()
     private val copyAnimBounds = RectF()
     private var copyAnimStartMs: Long = 0L
@@ -306,17 +316,21 @@ class TerminalView(context: Context) : View(context) {
     private fun metrics() {
         clearRows();advances.clear()
         val grid = fonts.configure(paint, textSp)
-        desiredCellWidth=grid.cellWidth;desiredCellHeight=grid.cellHeight;desiredTextSize=paint.textSize
+        desiredCellWidth=grid.cellWidth;desiredCellHeight=ceil(grid.cellHeight*lineHeightMultiplier).coerceAtLeast(1f);desiredTextSize=paint.textSize
         configureRendering();reportDimensions();reportCursorViewport()
     }
     private fun configureRendering() {
         // Keep the user's font fixed. Reflow comes from the canonical PTY resize.
         val fitted=desiredCellWidth
         val size=desiredTextSize
-        if(cellWidth==fitted && paint.textSize==size) return
+        if(cellWidth==fitted && paint.textSize==size && appliedLineHeight==lineHeightMultiplier) return
         cellWidth=fitted;paint.textSize=size;paint.typeface=fonts.regular;paint.textScaleX=1f
         paint.textScaleX=fitted/paint.measureText("M").coerceAtLeast(.01f)
-        val metrics=paint.fontMetrics;cellHeight=ceil(metrics.descent-metrics.ascent).coerceAtLeast(1f);baseline=-metrics.ascent
+        appliedLineHeight=lineHeightMultiplier
+        val metrics=paint.fontMetrics
+        val rawHeight=ceil(metrics.descent-metrics.ascent).coerceAtLeast(1f)
+        cellHeight=ceil(rawHeight*lineHeightMultiplier).coerceAtLeast(1f)
+        baseline=-metrics.ascent+(cellHeight-rawHeight)/2f
         clearRows();advances.clear()
     }
     private fun reportDimensions(force: Boolean=false) {
@@ -407,9 +421,15 @@ class TerminalView(context: Context) : View(context) {
             val x = frame.cursorX * cellWidth; val y = frame.cursorY * cellHeight
             val cursorWidth=max(1,cell?.width ?: 1)*cellWidth
             backgroundPaint.color=palette.accent
+            val effectiveStyle=when(cursorStyleOverride) {
+                TerminalCursorStyle.AUTO -> frame.cursorStyle
+                TerminalCursorStyle.BAR -> 0
+                TerminalCursorStyle.BLOCK -> 1
+                TerminalCursorStyle.UNDERLINE -> 2
+            }
             if(cursorLit) {
                 val thickness=max(1f,resources.displayMetrics.density*1.5f)
-                when(frame.cursorStyle) {
+                when(effectiveStyle) {
                     0->canvas.drawRect(x,y,x+thickness,y+cellHeight,backgroundPaint)
                     2->canvas.drawRect(x,y+cellHeight-thickness,x+cursorWidth,y+cellHeight,backgroundPaint)
                     3->{
@@ -420,7 +440,7 @@ class TerminalView(context: Context) : View(context) {
                     else->canvas.drawRect(x,y,x+cursorWidth,y+cellHeight,backgroundPaint)
                 }
             }
-            if(cursorLit && frame.cursorStyle==1 && cell!=null && cell.text.isNotEmpty() && cell.attributes and 16==0) {
+            if(cursorLit && effectiveStyle==1 && cell!=null && cell.text.isNotEmpty() && cell.attributes and 16==0) {
                 paint.color=palette.cursorText;paint.alpha=255
                 paint.typeface=fonts.typefaceFor(cell.attributes and 3,cell.text)
                 val advance=advance(cell.text,cell.attributes and 3)

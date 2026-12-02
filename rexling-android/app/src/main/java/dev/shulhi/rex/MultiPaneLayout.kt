@@ -124,6 +124,9 @@ internal fun MultiPaneLayout(
     val palette=LocalTerminalPalette.current
     val colorOptions=LocalTerminalColorOptions.current
     val selectionOptions=LocalTerminalSelectionOptions.current
+    val cursorOptions=LocalTerminalCursorOptions.current
+    val layoutOptions=LocalTerminalLayoutOptions.current
+    val fadeUnfocused=LocalFadeUnfocusedPanes.current
     val scheme=MaterialTheme.colorScheme
     // Rects are fractions of the tab; normalize to the tiled panes' own bounds.
     val left=placements.minOf {it.x};val top=placements.minOf {it.y}
@@ -256,6 +259,9 @@ internal fun MultiPaneLayout(
                 .clip(shape).background(Color(palette.background))
                 .drawWithContent {
                     drawContent()
+                    if(fadeUnfocused && !active && !moveSource && !retiring && (placements.size+shownFloating.size)>1) {
+                        drawRect(Color(palette.background).copy(alpha=if(palette.dark) .30f else .24f))
+                    }
                     if(dropPosition!=null) {
                         val preview=dropPosition.preview(size)
                         val edge=1.5.dp.toPx()
@@ -320,8 +326,11 @@ internal fun MultiPaneLayout(
                         view.copyOnSelection=selectionOptions.copyOnSelection
                         view.playAnimationOnCopy=selectionOptions.playAnimationOnCopy
                         view.roundedSelectionCorners=selectionOptions.roundedCorners
+                        view.cursorStyleOverride=cursorOptions.style
+                        view.cursorBlinkEnabled=cursorOptions.blink
+                        view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                         view.textSp=fontSize
-                        view.setTerminalPaddingDp(12,8,if(floating) 8 else bottomPaddingDp)
+                        view.setTerminalPaddingDp(layoutOptions.padding.horizontalDp,layoutOptions.padding.topDp,if(floating) layoutOptions.padding.topDp else bottomPaddingDp)
                         view.interactive=live
                         view.onFocusTap=focusPane
                         view.keepAwakeMode=if(live) keepAwake else KeepScreenAwake.SYSTEM

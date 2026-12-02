@@ -56,6 +56,8 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
     val palette=LocalTerminalPalette.current
     val colorOptions=LocalTerminalColorOptions.current
     val selectionOptions=LocalTerminalSelectionOptions.current
+    val cursorOptions=LocalTerminalCursorOptions.current
+    val layoutOptions=LocalTerminalLayoutOptions.current
     val backdrop=MaterialTheme.colorScheme.background
     val scope=rememberCoroutineScope()
     val keepAwake=LocalKeepScreenAwake.current
@@ -180,13 +182,16 @@ internal class PaneSwipeBackdrop(val side: TabBarPosition) {
                                     if(view.keyboardPan==null) keyboardPan.followCursor()
                                     view.onDimensions=if(center && block.id==liveBlock) onDimensions else {_,_->}
                                     val bottomPadding=if(bottomControlsInset>0.dp || (showPaneIndicator && blocks.size>1)) 28 else if(!showPaneIndicator) 44 else 6
-                                    view.setTerminalPaddingDp(12,8,bottomPadding+navigationClearance.value.roundToInt())
+                                    view.setTerminalPaddingDp(layoutOptions.padding.horizontalDp,layoutOptions.padding.topDp,bottomPadding+navigationClearance.value.roundToInt())
                                     view.palette=palette;view.textSp=fontSize
                                     view.improveTextContrast=colorOptions.improveContrast
                                     view.forceThemePalette=colorOptions.forceThemePalette
                                     view.copyOnSelection=selectionOptions.copyOnSelection
                                     view.playAnimationOnCopy=selectionOptions.playAnimationOnCopy
                                     view.roundedSelectionCorners=selectionOptions.roundedCorners
+                                    view.cursorStyleOverride=cursorOptions.style
+                                    view.cursorBlinkEnabled=cursorOptions.blink
+                                    view.lineHeightMultiplier=layoutOptions.lineHeight.multiplier
                                     if(retiring || block.id!=liveBlock || bindLiveView?.invoke(block.id,view)!=true) view.screen=frame
                                     view.interactive=center
                                     view.keyboardSuggestions=programs[block.id]?.kind!=ProgramKind.NEOVIM

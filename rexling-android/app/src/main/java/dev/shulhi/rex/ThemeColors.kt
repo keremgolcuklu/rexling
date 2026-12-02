@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * UI colors of the two built-in themes, in the same Rex design vocabulary the preset themes
@@ -32,8 +33,37 @@ internal object DefaultUiTokens {
 }
 
 /** The app's one color derivation: library defaults, then whatever tokens the theme carries. */
-internal fun rexColorScheme(dark: Boolean,ui: Map<String,Int>): ColorScheme=
-    (if(dark) darkColorScheme() else lightColorScheme()).withTokens(ui)
+internal fun rexColorScheme(
+    dark: Boolean,
+    ui: Map<String,Int>,
+    terminal: TerminalPalette? = null,
+    tintWithTheme: Boolean = false,
+): ColorScheme {
+    val base = (if(dark) darkColorScheme() else lightColorScheme()).withTokens(ui)
+    return if (tintWithTheme && terminal != null) base.withThemeTint(dark, terminal) else base
+}
+
+internal fun ColorScheme.withThemeTint(dark: Boolean, terminal: TerminalPalette): ColorScheme {
+    val bg = Color(terminal.background)
+    val accent = Color(terminal.accent)
+    val bgMix = if (dark) 0.28f else 0.16f
+    val accentMix = if (dark) 0.08f else 0.05f
+    fun tint(base: Color, accentScale: Float = 1f): Color =
+        lerp(lerp(base, bg, bgMix), accent, accentMix * accentScale)
+    return copy(
+        background = tint(background, 0.5f),
+        surface = tint(surface, 0.7f),
+        surfaceDim = tint(surfaceDim, 0.5f),
+        surfaceBright = tint(surfaceBright, 1.1f),
+        surfaceVariant = tint(surfaceVariant, 1.1f),
+        surfaceContainerLowest = tint(surfaceContainerLowest, 0.4f),
+        surfaceContainerLow = tint(surfaceContainerLow, 0.7f),
+        surfaceContainer = tint(surfaceContainer, 0.9f),
+        surfaceContainerHigh = tint(surfaceContainerHigh, 1.1f),
+        surfaceContainerHighest = tint(surfaceContainerHighest, 1.25f),
+        outline = lerp(outline, accent, if (dark) 0.16f else 0.12f),
+    )
+}
 
 /**
  * Maps Rex design tokens onto Material 3 color roles. A token fills every role it stands for,

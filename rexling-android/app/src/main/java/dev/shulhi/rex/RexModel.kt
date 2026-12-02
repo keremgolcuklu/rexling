@@ -312,6 +312,27 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var roundedSelectionCorners by mutableStateOf(preferences.getBoolean("rounded_selection_corners",true))
         private set
     internal fun changeRoundedSelectionCorners(value: Boolean) {roundedSelectionCorners=value;preferences.edit {putBoolean("rounded_selection_corners",value)}}
+    internal var tintWithTheme by mutableStateOf(preferences.getBoolean("tint_with_theme",false))
+        private set
+    internal fun changeTintWithTheme(value: Boolean) {tintWithTheme=value;preferences.edit {putBoolean("tint_with_theme",value)}}
+    internal var fadeUnfocusedPanes by mutableStateOf(preferences.getBoolean("fade_unfocused_panes",true))
+        private set
+    internal fun changeFadeUnfocusedPanes(value: Boolean) {fadeUnfocusedPanes=value;preferences.edit {putBoolean("fade_unfocused_panes",value)}}
+    internal var terminalPadding by mutableStateOf(TerminalPaddingMode.fromKey(preferences.getString("terminal_padding",null)))
+        private set
+    internal fun changeTerminalPadding(value: TerminalPaddingMode) {terminalPadding=value;preferences.edit {putString("terminal_padding",value.key)}}
+    internal var terminalCursorStyle by mutableStateOf(TerminalCursorStyle.fromKey(preferences.getString("terminal_cursor_style",null)))
+        private set
+    internal fun changeTerminalCursorStyle(value: TerminalCursorStyle) {terminalCursorStyle=value;preferences.edit {putString("terminal_cursor_style",value.key)}}
+    internal var terminalCursorBlink by mutableStateOf(preferences.getBoolean("terminal_cursor_blink",true))
+        private set
+    internal fun changeTerminalCursorBlink(value: Boolean) {terminalCursorBlink=value;preferences.edit {putBoolean("terminal_cursor_blink",value)}}
+    internal var terminalLineHeight by mutableStateOf(TerminalLineHeight.fromKey(preferences.getString("terminal_line_height",null)))
+        private set
+    internal fun changeTerminalLineHeight(value: TerminalLineHeight) {terminalLineHeight=value;preferences.edit {putString("terminal_line_height",value.key)}}
+    internal var preferGeneratedTitles by mutableStateOf(preferences.getBoolean("prefer_generated_titles",false))
+        private set
+    internal fun changePreferGeneratedTitles(value: Boolean) {preferGeneratedTitles=value;preferences.edit {putBoolean("prefer_generated_titles",value)}}
     internal var neovimShortcuts by mutableStateOf(NeovimShortcuts.decode(preferences.getString("neovim_shortcuts",null)))
         private set
     internal var neovimShortcutsEnabled by mutableStateOf(preferences.getBoolean("neovim_shortcuts_enabled",true))

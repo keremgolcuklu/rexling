@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(immersive) {window.applyImmersiveStatusBar(immersive)}
             SideEffect {WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars=!dark}
             CompositionLocalProvider(LocalImmersiveStatusBar provides immersive) {
-                RexTheme(dark,model.theme(dark)) {RexApp(model)}
+                RexTheme(dark,model.theme(dark),model.tintWithTheme) {RexApp(model)}
             }
         }
     }
@@ -106,9 +106,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop(){if(!isChangingConfigurations) BackgroundAlerts.foreground.value=false;model.pause();super.onStop()}
 }
 
-@Composable internal fun RexTheme(dark: Boolean,theme: AppTheme,content: @Composable ()->Unit) {
+@Composable internal fun RexTheme(dark: Boolean,theme: AppTheme,tintWithTheme: Boolean=false,content: @Composable ()->Unit) {
     CompositionLocalProvider(LocalTerminalPalette provides theme.terminal) {
-        MaterialTheme(colorScheme=rexColorScheme(dark,theme.ui),content=content)
+        MaterialTheme(colorScheme=rexColorScheme(dark,theme.ui,theme.terminal,tintWithTheme),content=content)
     }
 }
 
@@ -122,7 +122,10 @@ class MainActivity : ComponentActivity() {
             LocalKeepScreenAwake provides model.keepScreenAwake,
             LocalTerminalColorOptions provides TerminalColorOptions(model.improveTextContrast,model.forceThemePalette),
             LocalTerminalSelectionOptions provides TerminalSelectionOptions(model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners),
+            LocalTerminalCursorOptions provides TerminalCursorOptions(model.terminalCursorStyle,model.terminalCursorBlink),
+            LocalTerminalLayoutOptions provides TerminalLayoutOptions(model.terminalPadding,model.terminalLineHeight),
             LocalActivePaneHighlight provides model.activePaneHighlight,
+            LocalFadeUnfocusedPanes provides model.fadeUnfocusedPanes,
         ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
                 key(model.activeServerId) {RexWorkspace(model,client)}
@@ -477,7 +480,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     }
     val chosenBlock=blocks.firstOrNull {it.id==chosen}
     val paneTitle=if(model.servers.isEmpty()) stringResource(R.string.app_name) else
-        (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty())
+        (state.programs[chosen] ?: ProgramIdentity.Loading).paneTitle(chosenBlock?.label.orEmpty(),state.titles[chosen].orEmpty(),model.preferGeneratedTitles)
     val workspaceBackdrop=rememberBackdropCapture(state.activePrompt!=null || customCommandsOpen || forwards || preferencesOpen || servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings || toolbarSettings || controlSettings || fontPicker || alerts || picker in setOf("tabs","panes","sessions") || model.activityVisible || dockFloatingPane!=null)
     val keyMatcher=remember(model.activeServerId,state.connectionEpoch) {RexKeySequenceMatcher()}
     var seenClientActionSerial by remember(model.activeServerId,state.connectionEpoch) {
@@ -1058,6 +1061,7 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
             state.rexActions,state.rexBindings,
             palette.dark,model.appearance,model.improveTextContrast,model.forceThemePalette,model.activePaneHighlight,
             model.copyOnSelection,model.playAnimationOnCopy,model.roundedSelectionCorners,
+            model.tintWithTheme,model.fadeUnfocusedPanes,model.terminalPadding,model.terminalCursorStyle,model.terminalCursorBlink,model.terminalLineHeight,model.preferGeneratedTitles,
             model.floatingTabBar,model.keepScreenAwake,model.enterSubmits,model.hideKeyboardAfterSending,model.terminalBellSound,
             unfoldedFullScreen,multiplePanes,chosenBlock,chosenFloating,tiledCount,window,windows,
             model.sessionTargets,currentSessionKey,model.lastSessionKey,model.connectedCount,model.themes,customCommands,
@@ -1153,6 +1157,27 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 })
                 add(CommandPaletteItem("setting:rounded-selection","Rounded Selection Corners","",CommandCategory.SETTINGS,ChromeIcon.COPY,listOf("selection","corners","rounded","highlight"),searchOnly=true,checked=model.roundedSelectionCorners) {
                     model.changeRoundedSelectionCorners(!model.roundedSelectionCorners)
+                })
+                add(CommandPaletteItem("setting:tint-with-theme","Tint with Theme","",CommandCategory.SETTINGS,ChromeIcon.SUN,listOf("theme","tint","surface","appearance","color"),searchOnly=true,checked=model.tintWithTheme) {
+                    model.changeTintWithTheme(!model.tintWithTheme)
+                })
+                add(CommandPaletteItem("setting:fade-unfocused","Fade Unfocused Panes","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("pane","dim","fade","unfocused","inactive"),searchOnly=true,checked=model.fadeUnfocusedPanes) {
+                    model.changeFadeUnfocusedPanes(!model.fadeUnfocusedPanes)
+                })
+                add(CommandPaletteItem("setting:terminal-padding","Terminal Padding: ${model.terminalPadding.label}","",CommandCategory.SETTINGS,ChromeIcon.SPLIT,listOf("padding","margin","inset","spacing","layout"),searchOnly=true) {
+                    model.changeTerminalPadding(model.terminalPadding.next())
+                })
+                add(CommandPaletteItem("setting:cursor-style","Cursor Style: ${model.terminalCursorStyle.label}","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","block","bar","underline","caret"),searchOnly=true) {
+                    model.changeTerminalCursorStyle(model.terminalCursorStyle.next())
+                })
+                add(CommandPaletteItem("setting:cursor-blink","Blinking Cursor","",CommandCategory.SETTINGS,ChromeIcon.POINTER,listOf("cursor","blink","steady","caret"),searchOnly=true,checked=model.terminalCursorBlink) {
+                    model.changeTerminalCursorBlink(!model.terminalCursorBlink)
+                })
+                add(CommandPaletteItem("setting:line-height","Line Height: ${model.terminalLineHeight.label}","",CommandCategory.SETTINGS,ChromeIcon.SETTINGS,listOf("typography","line","height","spacing","font"),searchOnly=true) {
+                    model.changeTerminalLineHeight(model.terminalLineHeight.next())
+                })
+                add(CommandPaletteItem("setting:prefer-generated-titles","Prefer Generated Titles","",CommandCategory.SETTINGS,ChromeIcon.EDIT,listOf("title","header","program","shell","name"),searchOnly=true,checked=model.preferGeneratedTitles) {
+                    model.changePreferGeneratedTitles(!model.preferGeneratedTitles)
                 })
 
                 add(CommandPaletteItem("pane:overview","Tab overview","Visual preview grid of open tabs",CommandCategory.PANES,ChromeIcon.SPLIT,listOf("grid","preview","tabs","windows"),shortcut="Ctrl+Shift+O",enabled=windows.isNotEmpty()) {tabOverview=true})
@@ -1337,6 +1362,13 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         copyOnSelection=model.copyOnSelection,onCopyOnSelection=model::changeCopyOnSelection,
         playAnimationOnCopy=model.playAnimationOnCopy,onPlayAnimationOnCopy=model::changePlayAnimationOnCopy,
         roundedSelectionCorners=model.roundedSelectionCorners,onRoundedSelectionCorners=model::changeRoundedSelectionCorners,
+        tintWithTheme=model.tintWithTheme,onTintWithTheme=model::changeTintWithTheme,
+        fadeUnfocusedPanes=model.fadeUnfocusedPanes,onFadeUnfocusedPanes=model::changeFadeUnfocusedPanes,
+        terminalPadding=model.terminalPadding,onTerminalPadding=model::changeTerminalPadding,
+        terminalCursorStyle=model.terminalCursorStyle,onTerminalCursorStyle=model::changeTerminalCursorStyle,
+        terminalCursorBlink=model.terminalCursorBlink,onTerminalCursorBlink=model::changeTerminalCursorBlink,
+        terminalLineHeight=model.terminalLineHeight,onTerminalLineHeight=model::changeTerminalLineHeight,
+        preferGeneratedTitles=model.preferGeneratedTitles,onPreferGeneratedTitles=model::changePreferGeneratedTitles,
         appearanceLabel=when(model.appearance) {Appearance.SYSTEM->"Auto";Appearance.LIGHT->"Light";Appearance.DARK->"Dark"},
         themeName=model.theme(palette.dark).name,
         serverCount=model.servers.size,

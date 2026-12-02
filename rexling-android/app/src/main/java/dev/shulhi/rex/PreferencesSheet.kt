@@ -161,6 +161,13 @@ private fun RexSettingsDivider() {
     copyOnSelection: Boolean=true,onCopyOnSelection: (Boolean)->Unit={},
     playAnimationOnCopy: Boolean=true,onPlayAnimationOnCopy: (Boolean)->Unit={},
     roundedSelectionCorners: Boolean=true,onRoundedSelectionCorners: (Boolean)->Unit={},
+    tintWithTheme: Boolean=false,onTintWithTheme: (Boolean)->Unit={},
+    fadeUnfocusedPanes: Boolean=true,onFadeUnfocusedPanes: (Boolean)->Unit={},
+    terminalPadding: TerminalPaddingMode=TerminalPaddingMode.NORMAL,onTerminalPadding: (TerminalPaddingMode)->Unit={},
+    terminalCursorStyle: TerminalCursorStyle=TerminalCursorStyle.AUTO,onTerminalCursorStyle: (TerminalCursorStyle)->Unit={},
+    terminalCursorBlink: Boolean=true,onTerminalCursorBlink: (Boolean)->Unit={},
+    terminalLineHeight: TerminalLineHeight=TerminalLineHeight.TIGHT,onTerminalLineHeight: (TerminalLineHeight)->Unit={},
+    preferGeneratedTitles: Boolean=false,onPreferGeneratedTitles: (Boolean)->Unit={},
     appearanceLabel: String="",themeName: String="",serverCount: Int=0,versionLabel: String="") {
     val frost=Modifier.drawerFrost(hazeState,BottomSheetDefaults.ExpandedShape)
     var page by rememberSaveable {mutableStateOf<SettingsPage?>(null)}
@@ -335,6 +342,36 @@ private fun RexSettingsDivider() {
                                 Switch(checked=immersiveStatusBar,onCheckedChange=null)
                             }
                             SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(tintWithTheme,role=Role.Switch,onValueChange=onTintWithTheme)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Tint with theme",style=SettingsType.row)
+                                    Text("Subtly tint app surfaces and bars with the active terminal theme.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=tintWithTheme,onCheckedChange=null)
+                            }
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(fadeUnfocusedPanes,role=Role.Switch,onValueChange=onFadeUnfocusedPanes)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Fade unfocused panes",style=SettingsType.row)
+                                    Text("Softly dim inactive panes when viewing multiple panes side by side.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=fadeUnfocusedPanes,onCheckedChange=null)
+                            }
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(preferGeneratedTitles,role=Role.Switch,onValueChange=onPreferGeneratedTitles)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Prefer generated titles",style=SettingsType.row)
+                                    Text("Show the running program name instead of long shell or OSC window titles.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=preferGeneratedTitles,onCheckedChange=null)
+                            }
+                            SettingsDivider()
                             Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)) {
                                 Text("Keep screen awake",style=SettingsType.row)
                                 Text("Applies while Rexling is in the foreground.",style=SettingsType.detail,color=colors.onSurfaceVariant)
@@ -347,6 +384,32 @@ private fun RexSettingsDivider() {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        SettingsSection("Terminal",compact=true) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Text("Terminal padding",style=SettingsType.paneTitle)
+                                PreferenceSegments(TerminalPaddingMode.entries,terminalPadding,{it.label},showCheck=true,onSelect=onTerminalPadding)
+                            }
+                            SettingsDivider()
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Text("Line height",style=SettingsType.paneTitle)
+                                PreferenceSegments(TerminalLineHeight.entries,terminalLineHeight,{it.label},showCheck=false,onSelect=onTerminalLineHeight)
+                            }
+                            SettingsDivider()
+                            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Text("Cursor style",style=SettingsType.paneTitle)
+                                PreferenceSegments(TerminalCursorStyle.entries,terminalCursorStyle,{it.label},showCheck=false,onSelect=onTerminalCursorStyle)
+                            }
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().toggleable(terminalCursorBlink,role=Role.Switch,onValueChange=onTerminalCursorBlink)
+                                .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    Text("Blinking cursor",style=SettingsType.row)
+                                    Text("Allow the terminal cursor to blink when requested by the program.",
+                                        style=SettingsType.detail,color=colors.onSurfaceVariant)
+                                }
+                                Switch(checked=terminalCursorBlink,onCheckedChange=null)
                             }
                         }
                         SettingsSection("Selection",compact=true) {

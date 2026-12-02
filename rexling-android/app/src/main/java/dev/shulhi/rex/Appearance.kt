@@ -51,9 +51,63 @@ internal data class TerminalSelectionOptions(
     val roundedCorners: Boolean = true,
 )
 
+internal enum class TerminalPaddingMode(val key: String, val label: String, val horizontalDp: Int, val topDp: Int) {
+    COMPACT("compact", "Compact", 6, 4),
+    NORMAL("normal", "Normal", 12, 8),
+    SPACIOUS("spacious", "Spacious", 18, 14);
+
+    fun next(): TerminalPaddingMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): TerminalPaddingMode =
+            entries.firstOrNull { it.key == raw } ?: NORMAL
+    }
+}
+
+internal enum class TerminalCursorStyle(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    BLOCK("block", "Block"),
+    BAR("bar", "Bar"),
+    UNDERLINE("underline", "Underline");
+
+    fun next(): TerminalCursorStyle = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): TerminalCursorStyle =
+            entries.firstOrNull { it.key == raw } ?: AUTO
+    }
+}
+
+internal enum class TerminalLineHeight(val key: String, val label: String, val multiplier: Float) {
+    TIGHT("1.0", "1.0x", 1.0f),
+    NORMAL("1.1", "1.1x", 1.1f),
+    RELAXED("1.2", "1.2x", 1.2f),
+    SPACIOUS("1.3", "1.3x", 1.3f);
+
+    fun next(): TerminalLineHeight = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromKey(raw: String?): TerminalLineHeight =
+            entries.firstOrNull { it.key == raw } ?: TIGHT
+    }
+}
+
+internal data class TerminalCursorOptions(
+    val style: TerminalCursorStyle = TerminalCursorStyle.AUTO,
+    val blink: Boolean = true,
+)
+
+internal data class TerminalLayoutOptions(
+    val padding: TerminalPaddingMode = TerminalPaddingMode.NORMAL,
+    val lineHeight: TerminalLineHeight = TerminalLineHeight.TIGHT,
+)
+
 internal val LocalTerminalColorOptions = androidx.compose.runtime.compositionLocalOf { TerminalColorOptions() }
 internal val LocalTerminalSelectionOptions = androidx.compose.runtime.compositionLocalOf { TerminalSelectionOptions() }
+internal val LocalTerminalCursorOptions = androidx.compose.runtime.compositionLocalOf { TerminalCursorOptions() }
+internal val LocalTerminalLayoutOptions = androidx.compose.runtime.compositionLocalOf { TerminalLayoutOptions() }
 internal val LocalActivePaneHighlight = androidx.compose.runtime.compositionLocalOf { ActivePaneHighlight.ACCENT }
+internal val LocalFadeUnfocusedPanes = androidx.compose.runtime.compositionLocalOf { true }
 
 internal class TerminalTextColors {
     private val adjustedColors = HashMap<Long, Int>()

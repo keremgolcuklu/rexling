@@ -22,13 +22,14 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
         label.lowercase(Locale.ROOT).removeSuffix(".exe") in shellNames
 
     /** A task title is presentation only; executable identity still chooses the icon. */
-    fun paneTitle(paneLabel: String, reportedTitle: String = ""): String =
-        paneLabel.takeUnless {genericTitle(it) || it.equals(title,true) || it.equals(label,true)} ?: if (isShell) title else reportedTitle.takeUnless(::genericTitle) ?: title
+    fun paneTitle(paneLabel: String, reportedTitle: String = "", preferGenerated: Boolean = false): String =
+        paneLabel.takeUnless {genericTitle(it) || it.equals(title,true) || it.equals(label,true)}
+            ?: if (isShell || preferGenerated) title else reportedTitle.takeUnless(::genericTitle) ?: title
 
     /** Explicit tab names stay put; defaults follow the remembered focused pane. */
-    fun tabTitle(windowLabel: String, paneLabel: String, number: Int, reportedTitle: String = ""): String {
+    fun tabTitle(windowLabel: String, paneLabel: String, number: Int, reportedTitle: String = "", preferGenerated: Boolean = false): String {
         if (!genericTitle(windowLabel)) return windowLabel
-        val focused=paneTitle(paneLabel,reportedTitle)
+        val focused=paneTitle(paneLabel,reportedTitle,preferGenerated)
         return if (focused != Terminal.title) focused else windowLabel.takeIf { it.isNotBlank() && !defaultTitle.matches(it) } ?: "Terminal $number"
     }
 
