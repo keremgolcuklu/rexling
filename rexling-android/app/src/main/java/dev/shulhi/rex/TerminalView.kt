@@ -1002,9 +1002,10 @@ class TerminalView(context: Context) : View(context) {
         val cursorMove=input?.let {TerminalCursorTap.plan(it,col,row,allowHiddenCursorInput)}
         val promptTap=input!=null && (input.isSemanticInputRow(row) || cursorMove?.inInputBox==true ||
             cursorTap && !input.hasSemanticPrompt && !input.mouseTracking && !input.alternateScreen)
-        if(!controlled) onActivate(!openKeyboardManually && (promptTap || cursorTap && allowHiddenCursorInput))
+        val openKeyboard=input!=null && !openKeyboardManually && (!input.mouseTracking || promptTap)
+        if(!controlled) onActivate(openKeyboard)
         else {
-            if(promptTap && !openKeyboardManually) keyboard()
+            if(openKeyboard) keyboard()
             else if(cursorTap) onCursorTap()
             if(cursorMove!=null && cursorMove.sequence.isNotEmpty()) onInput(cursorMove.sequence)
         }
