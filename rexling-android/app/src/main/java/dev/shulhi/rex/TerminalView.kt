@@ -774,7 +774,9 @@ class TerminalView(context: Context) : View(context) {
     private fun sendWheel(lines: Int,col: Int,row: Int) {
         // The program may return several frames over the network for one gesture.
         reuseApplicationRowsUntil=android.os.SystemClock.uptimeMillis()+500
-        onWheel(lines,col,row,desiredCellWidth.roundToInt(),desiredCellHeight.roundToInt())
+        val cw=screen?.imageCellWidth?.coerceAtLeast(1) ?: desiredCellWidth.roundToInt().coerceAtLeast(1)
+        val ch=screen?.imageCellHeight?.coerceAtLeast(1) ?: desiredCellHeight.roundToInt().coerceAtLeast(1)
+        onWheel(lines,col,row,cw,ch)
     }
     internal fun scrollByPixels(pixels: Float) {
         val frame=screen ?: return
@@ -992,7 +994,7 @@ class TerminalView(context: Context) : View(context) {
         }
         if(controlled && (pressedMouse || frame?.mouseTracking==true)) {
             if(hit?.mouseTracking!=true || !pressedMouse || !pressedControlled || hit.scroll.below>0) return
-            onMouseClick(col,row,cellWidth.roundToInt().coerceAtLeast(1),cellHeight.roundToInt().coerceAtLeast(1))
+            onMouseClick(col,row,hit.imageCellWidth.coerceAtLeast(1),hit.imageCellHeight.coerceAtLeast(1))
         }
         super.performClick()
         val input=hit?.takeIf {showKeyboard && it.scroll.below==0L}
