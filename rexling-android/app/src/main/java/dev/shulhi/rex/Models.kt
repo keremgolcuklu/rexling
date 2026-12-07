@@ -277,6 +277,35 @@ data class TerminalBellEvent(val serial: Long, val session: String, val block: S
     }
 }
 
+data class DirListingEntry(val name: String, val symlink: Boolean = false)
+
+data class DirListing(
+    val requestId: Long,
+    val path: String,
+    val home: String,
+    val status: String,
+    val entries: List<DirListingEntry>,
+) {
+    companion object {
+        fun parse(o: JSONObject?): DirListing? {
+            if (o == null) return null
+            val status = o.optString("status")
+            if (status.isEmpty()) return null
+            val entries = o.optJSONArray("entries").objects { it as? JSONObject }.mapNotNull { item ->
+                val name = item?.optString("name")?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.orEmpty()
+                if (name.isEmpty()) null else DirListingEntry(name = name, symlink = item?.optBoolean("symlink") == true)
+            }
+            return DirListing(
+                requestId = o.optLong("requestId", 0L),
+                path = o.optString("path").filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.take(1024),
+                home = o.optString("home").filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.take(1024),
+                status = status,
+                entries = entries,
+            )
+        }
+    }
+}
+
 data class AppState(
     val terminalProgress: Map<String,TerminalProgress> = emptyMap(),
     val programs: Map<String, ProgramIdentity> = emptyMap(),
@@ -303,6 +332,7 @@ data class AppState(
     val activePrompt: RexPromptRequest?=null,
     val clientActions: List<RexClientActionEvent> = emptyList(),
     val actionNotice: RexActionNotice?=null,
+    val dirListing: DirListing?=null,
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
@@ -355,6 +385,7 @@ data class AppState(
                 activePrompt=RexPromptRequest.parse(root.optJSONObject("activePrompt")),
                 clientActions=root.optJSONArray("clientActions").objects {RexClientActionEvent.parse(it as? JSONObject)}.filterNotNull(),
                 actionNotice=RexActionNotice.parse(root.optJSONObject("actionNotice")),
+                dirListing=DirListing.parse(root.optJSONObject("dirListing")),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))
                 },

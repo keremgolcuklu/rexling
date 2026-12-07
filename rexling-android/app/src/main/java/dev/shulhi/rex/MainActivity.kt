@@ -291,16 +291,24 @@ class MainActivity : ComponentActivity() {
         if(floatingMotion.restoring==id) floatingMotion.restoring=null
     }
     LaunchedEffect(displayedSession,window?.id) {sheets.dockFloatingPane=null}
+    var recentDirectories by remember {mutableStateOf(DirectoryJumpStore.loadRecent(context))}
+    var mutedTabKeys by remember {mutableStateOf(MutedTabsStore.load(context))}
+    val mutedWindows=remember(mutedTabKeys,model.activeServerId,displayedSession) {
+        MutedTabsStore.mutedWindowIds(mutedTabKeys,model.activeServerId,displayedSession)
+    }
     var seenTerminalNotificationSerial by remember(model.activeServerId,state.connectionEpoch) {
         mutableStateOf(state.terminalNotifications.maxOfOrNull {it.serial} ?: 0L)
     }
     var activeTerminalNotification by remember(model.activeServerId,state.connectionEpoch) {
         mutableStateOf<TerminalDesktopNotification?>(null)
     }
-    LaunchedEffect(state.terminalNotifications,model.terminalNotifications) {
+    LaunchedEffect(state.terminalNotifications,model.terminalNotifications,mutedWindows,windows,displayedSession) {
         val newest=state.terminalNotifications.filter {it.serial>seenTerminalNotificationSerial}.maxByOrNull {it.serial} ?: return@LaunchedEffect
         seenTerminalNotificationSerial=newest.serial
-        if(model.terminalNotifications) activeTerminalNotification=newest
+        val notifWindow=if(newest.session==displayedSession) windows.firstOrNull {w->w.blocks.any {it.id==newest.block}}?.id else null
+        if(model.terminalNotifications && (notifWindow==null || notifWindow !in mutedWindows)) {
+            activeTerminalNotification=newest
+        }
     }
     var seenBellSerial by remember(model.activeServerId,state.connectionEpoch) {
         mutableStateOf(state.terminalBell?.serial ?: 0L)
@@ -314,6 +322,15 @@ class MainActivity : ComponentActivity() {
     var manualUnreadWindows by remember(model.activeServerId,displayedSession) {
         mutableStateOf<Set<String>>(emptySet())
     }
+    fun toggleMuteTab(tab: WindowItem) {
+        val updated=MutedTabsStore.toggle(mutedTabKeys,model.activeServerId,displayedSession,tab.id)
+        mutedTabKeys=updated
+        MutedTabsStore.save(context,updated)
+        if(MutedTabsStore.isMuted(updated,model.activeServerId,displayedSession,tab.id)) {
+            bellWindows=bellWindows-tab.id
+            manualUnreadWindows=manualUnreadWindows-tab.id
+        }
+    }
     LaunchedEffect(model.activeServerId,displayedSession) {sheets.composerOpen=false}
     var composerDraft by remember(model.activeServerId,displayedSession,chosen) {mutableStateOf("")}
     val bellHaptic=androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -322,16 +339,17 @@ class MainActivity : ComponentActivity() {
         if(currentWin!=null && currentWin in bellWindows) bellWindows=bellWindows-currentWin
         if(currentWin!=null && currentWin in manualUnreadWindows) manualUnreadWindows=manualUnreadWindows-currentWin
     }
-    LaunchedEffect(state.terminalBell,model.terminalBellMode,model.terminalBellSound) {
+    LaunchedEffect(state.terminalBell,model.terminalBellMode,model.terminalBellSound,mutedWindows) {
         val bell=state.terminalBell ?: return@LaunchedEffect
         if(bell.serial<=seenBellSerial) return@LaunchedEffect
         seenBellSerial=bell.serial
         if(bell.session==displayedSession) {
+            val targetWin=windows.firstOrNull {w->w.blocks.any {it.id==bell.block}}?.id ?: window?.id
+            if(targetWin!=null && targetWin in mutedWindows) return@LaunchedEffect
             val visibleInCurrent=bell.block==chosen || tiles?.any {it.id==bell.block}==true || floatingOverlay.any {it.id==bell.block}
             if(visibleInCurrent && bell.block.isNotBlank()) {
                 paneBellSerials=paneBellSerials+(bell.block to bell.serial)
             } else {
-                val targetWin=windows.firstOrNull {w->w.blocks.any {it.id==bell.block}}?.id
                 if(targetWin!=null && targetWin!=window?.id) bellWindows=bellWindows+targetWin
             }
             if(model.terminalBellMode.haptic) {
@@ -419,8 +437,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     val activityServer=model.activeServer
-    val activityBadges=remember(model.activitySources,activityServer,displayedSession,windows,visibleActivityBlocks) {
-        ActivityBadgePolicy.route(model.activitySources,activityServer,displayedSession,windows,visibleActivityBlocks)
+    val activityBadges=remember(model.activitySources,activityServer,displayedSession,windows,visibleActivityBlocks,mutedWindows) {
+        ActivityBadgePolicy.route(model.activitySources,activityServer,displayedSession,windows,visibleActivityBlocks,mutedWindows)
     }
     SideEffect {
         model.setVisibleActivityPanes(visibleActivityBlocks.takeIf {it.isNotEmpty()}?.let {
@@ -660,6 +678,7 @@ class MainActivity : ComponentActivity() {
                             onClose={sheets.closeTarget=closeTabTarget(it)},onMove=client::moveTab,reorderKey=displayedSession,
                             paneProgress={w->state.terminalProgress[w.blocks.getOrNull(client.tabPaneIndex(w))?.id] ?: w.blocks.mapNotNull {state.terminalProgress[it.id]}.firstOrNull()},
                             tabAttention={w->activityBadges.tabs[w.id] ?: 0},animateWorking=!workspaceBackdrop,
+                            mutedWindows=mutedWindows,onToggleMute=::toggleMuteTab,
                             onStyle={model.changeTabLayout(tabWidth.first,tabLayout.copy(style=it))},extendUnderNav=extendUnderNav,
                             onNewTab=client::createTab,windowWidthDp=tabWidth.second,
                             sessions=TabRailSessions(model.sessionTargets,currentSessionKey,model::selectSessionTarget),
@@ -807,7 +826,7 @@ class MainActivity : ComponentActivity() {
                             animateWorking=!workspaceBackdrop,tabAttention=activityBadges.tabs,bellWindows=bellWindows,
                             manualUnreadWindows=manualUnreadWindows,onToggleUnread={w->
                                 manualUnreadWindows=if(w.id in manualUnreadWindows) manualUnreadWindows-w.id else manualUnreadWindows+w.id
-                            },
+                            },mutedWindows=mutedWindows,onToggleMute=::toggleMuteTab,
                             controlled=controlled,ready=ready,keyboardVisible=keyboardVisible,keyTarget=keyTarget,toolbarHeight=toolbarHeight,
                             composerOpen=sheets.composerOpen,
                             onToggleComposer={sheets.composerOpen=!sheets.composerOpen},
@@ -856,7 +875,8 @@ class MainActivity : ComponentActivity() {
         chosenBlock=chosenBlock,paneTitle=paneTitle,ready=ready,controlled=controlled,
         unfoldedFullScreen=unfoldedFullScreen,multiplePanes=multiplePanes,paneOrientation=paneOrientation,
         allowFloatingOverlay=allowFloatingOverlay,tiles=tiles,floating=floating,
-        activityBadges=activityBadges,paneLastActiveMs={paneLastActiveMs.toMap()},
+        activityBadges=activityBadges,mutedWindows=mutedWindows,onToggleMuteTab=::toggleMuteTab,
+        paneLastActiveMs={paneLastActiveMs.toMap()},
         recentCommands=recentCommands,onRecentCommandsChange={recentCommands=it},
         customCommands=customCommands,workspaceHaze=workspaceHaze,
         onOpenPane=::openPane,onClosePaneTarget=::closePaneTarget,
@@ -866,11 +886,12 @@ class MainActivity : ComponentActivity() {
         model=model,client=client,state=state,sheets=sheets,context=context,palette=palette,
         windows=windows,window=window,blocks=blocks,activeWindowId=activeWindowId,
         displayedSession=displayedSession,currentSessionKey=currentSessionKey,sessionLabel=sessionLabel,
-        chosen=chosen,liveBlock=liveBlock,paneTitle=paneTitle,ready=ready,
+        chosen=chosen,liveBlock=liveBlock,paneTitle=paneTitle,ready=ready,controlled=controlled,
         allowFloatingOverlay=allowFloatingOverlay,tiles=tiles,floating=floating,
         tabWidth=tabWidth,fontSize=fontSize,paneOrientation=paneOrientation,
         activityBadges=activityBadges,paneLastActiveMs={paneLastActiveMs.toMap()},
         customCommands=customCommands,onCustomCommandsChange={customCommands=it},
+        recentDirectories=recentDirectories,onRecentDirectoriesChange={recentDirectories=it},
         workspaceHaze=workspaceHaze,onOpenPane=::openPane,
         onClosePaneTarget=::closePaneTarget,onCloseTabTarget=::closeTabTarget,
         withUploadNetwork=::withUploadNetwork,
@@ -881,7 +902,7 @@ class MainActivity : ComponentActivity() {
 @Composable private fun WorkspaceBottomBar(
     model: RexModel,client: RexConnection,state: AppState,windows: List<WindowItem>,activeWindowId: String,session: String,
     sideTabs: Boolean,extendUnderNav: Boolean,changingSession: Boolean,animateWorking: Boolean,tabAttention: Map<String,Int>,bellWindows: Set<String>,
-    manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,
+    manualUnreadWindows: Set<String>,onToggleUnread: (WindowItem)->Unit,mutedWindows: Set<String>,onToggleMute: (WindowItem)->Unit,
     controlled: Boolean,ready: Boolean,keyboardVisible: Boolean,keyTarget: String,toolbarHeight: IntArray,
     composerOpen: Boolean,onToggleComposer: ()->Unit,onCommandPalette: ()->Unit,
     onCloseTab: (WindowItem)->Unit,onPaste: ()->Boolean,onKeyboard: ()->Unit,actions: @Composable ()->Unit,
@@ -903,6 +924,7 @@ class MainActivity : ComponentActivity() {
                 onClose=onCloseTab,onMove=client::moveTab,reorderKey=session,animateWorking=animateWorking,
                 tabAttention={window->tabAttention[window.id] ?: 0},bellWindows=bellWindows,
                 manualUnreadWindows=manualUnreadWindows,onToggleUnread=onToggleUnread,
+                mutedWindows=mutedWindows,onToggleMute=onToggleMute,
                 paneProgress={window->
                     state.terminalProgress[window.blocks.getOrNull(client.tabPaneIndex(window))?.id]
                         ?: window.blocks.firstNotNullOfOrNull {state.terminalProgress[it.id]}

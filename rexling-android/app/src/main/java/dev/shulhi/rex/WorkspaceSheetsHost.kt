@@ -1,6 +1,9 @@
 package dev.shulhi.rex
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import dev.chrisbanes.haze.HazeState
 
 @Composable
@@ -32,6 +36,7 @@ internal fun WorkspaceSheetsHost(
     liveBlock: String,
     paneTitle: String,
     ready: Boolean,
+    controlled: Boolean,
     allowFloatingOverlay: Boolean,
     tiles: List<PanePlacement>?,
     floating: List<BlockItem>,
@@ -42,6 +47,8 @@ internal fun WorkspaceSheetsHost(
     paneLastActiveMs: () -> Map<String, Long>,
     customCommands: List<CustomPaletteCommand>,
     onCustomCommandsChange: (List<CustomPaletteCommand>) -> Unit,
+    recentDirectories: List<String>,
+    onRecentDirectoriesChange: (List<String>) -> Unit,
     workspaceHaze: HazeState,
     onOpenPane: (String) -> Unit,
     onClosePaneTarget: (BlockItem) -> TerminalCloseTarget,
@@ -456,6 +463,80 @@ internal fun WorkspaceSheetsHost(
             onCustomCommandsChange(updated)
             CommandPaletteStore.saveCustom(context, updated)
         }, hazeState = workspaceHaze) { sheets.customCommandsOpen = false }
+    }
+    if (sheets.goToDirectoryOpen) {
+        DisposableEffect(model) {
+            model.showPaneCatalog(true)
+            onDispose { model.showPaneCatalog(false) }
+        }
+        val candidates = remember(state.directories, chosen, recentDirectories, windows, model.paneCatalogSources, model.sessionTabCache, model.activeServerId) {
+            val catalogDirs = buildList {
+                model.paneCatalogSources
+                    .filter { it.server.id == model.activeServerId }
+                    .forEach { source ->
+                        source.panes.forEach { target ->
+                            if (target.pane.directory.isNotBlank()) {
+                                add(target.pane.directory to target.session.label)
+                            }
+                        }
+                    }
+                val serverPrefix = "${model.activeServerId.length}:${model.activeServerId}"
+                model.sessionTabCache.forEach { (key, tabs) ->
+                    if (key.startsWith(serverPrefix)) {
+                        tabs.forEach { tab ->
+                            if (tab.directory.isNotBlank()) {
+                                add(tab.directory to tab.title)
+                            }
+                        }
+                    }
+                }
+                add("~" to "Home")
+            }
+            DirectoryJumpStore.collectCandidates(
+                currentDirectory = state.directories[chosen].orEmpty(),
+                recentDirectories = recentDirectories,
+                windows = windows,
+                directories = state.directories,
+                catalogDirectories = catalogDirs,
+            )
+        }
+        GoToDirectorySheet(
+            candidates = candidates,
+            dirListing = state.dirListing,
+            enabled = controlled,
+            hazeState = workspaceHaze,
+            onRequestDirListing = { requestId, path, prefix ->
+                client.listDirectory(
+                    requestId = requestId,
+                    path = path,
+                    prefix = prefix,
+                    session = displayedSession,
+                    block = chosen,
+                )
+            },
+            onJump = { path ->
+                val command = DirectoryJumpStore.buildCdCommand(path)
+                if (command.isNotEmpty()) {
+                    client.paste(command)
+                    client.type("\r")
+                    val updated = DirectoryJumpStore.recordRecent(recentDirectories, path)
+                    onRecentDirectoriesChange(updated)
+                    DirectoryJumpStore.saveRecent(context, updated)
+                }
+            },
+            onCopyPath = { path ->
+                val escaped = DirectoryJumpStore.shellEscapeDirectory(path)
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("Rex directory path", escaped))
+                Toast.makeText(context, "Copied path", Toast.LENGTH_SHORT).show()
+            },
+            onRemoveRecent = { path ->
+                val updated = DirectoryJumpStore.removeRecent(recentDirectories, path)
+                onRecentDirectoriesChange(updated)
+                DirectoryJumpStore.saveRecent(context, updated)
+            },
+            onClose = { sheets.goToDirectoryOpen = false },
+        )
     }
     sheets.paletteRename?.let { target ->
         TerminalRenameDialog(

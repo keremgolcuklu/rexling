@@ -91,7 +91,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, CMD, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE, BELL }
+internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, CMD, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, FOLDER, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE, BELL, BELL_OFF }
 
 @Composable internal fun ChromeSymbol(icon: ChromeIcon, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Canvas(modifier.size(19.dp)) {
@@ -187,6 +187,22 @@ internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRO
                 },color,style=Stroke(width,join=StrokeJoin.Round))
                 line(10f,19f,14f,19f)
                 line(12f,3f,12f,5f)
+            }
+            ChromeIcon.BELL_OFF -> {
+                drawPath(Path().apply {
+                    moveTo(6f*u,16f*u); lineTo(7f*u,15f*u); lineTo(7f*u,10f*u)
+                    lineTo(8.5f*u,6.5f*u); lineTo(12f*u,5f*u); lineTo(15.5f*u,6.5f*u)
+                    lineTo(17f*u,10f*u); lineTo(17f*u,15f*u); lineTo(18f*u,16f*u); close()
+                },color,style=Stroke(width,join=StrokeJoin.Round))
+                line(10f,19f,14f,19f)
+                line(12f,3f,12f,5f)
+                line(4f,4f,20f,20f)
+            }
+            ChromeIcon.FOLDER -> {
+                drawPath(Path().apply {
+                    moveTo(3f*u,6f*u); lineTo(9.5f*u,6f*u); lineTo(11.5f*u,8.5f*u)
+                    lineTo(21f*u,8.5f*u); lineTo(21f*u,19f*u); lineTo(3f*u,19f*u); close()
+                },color,style=Stroke(width,join=StrokeJoin.Round))
             }
             ChromeIcon.ADD -> { line(5f,12f,19f,12f); line(12f,5f,12f,19f) }
             ChromeIcon.LEFT -> arrow(-1f,0f)
@@ -615,7 +631,7 @@ private val workingPhase by lazy {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun TerminalTabs(windows: List<WindowItem>,selectedId: String,enabled: Boolean,
-    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),manualUnreadWindows: Set<String> = emptySet(),onToggleUnread: ((WindowItem)->Unit)?=null,onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
+    onSelect: (String)->Unit,panePrograms: (WindowItem)->List<ProgramIdentity>,selectedPane: (WindowItem)->Int,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",animateWorking: Boolean=true,contentReady: Boolean=true,paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},bellWindows: Set<String> = emptySet(),manualUnreadWindows: Set<String> = emptySet(),onToggleUnread: ((WindowItem)->Unit)?=null,mutedWindows: Set<String> = emptySet(),onToggleMute: ((WindowItem)->Unit)?=null,onNewTab: (() -> Unit)?=null,actions: @Composable ()->Unit) {
     val newTab=if(currentTabWidth().first!=TabWidthClass.NARROW) onNewTab else null
     val markerHeight=3.dp
     val markerBottom=5.dp
@@ -778,7 +794,15 @@ private val workingPhase by lazy {
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp,Alignment.CenterHorizontally)) {
                             Box(Modifier.semantics {testTag="Tab program icon ${w.id}"}) {
                                 ProgramStack(programs,pane,fixedSlot=true)
-                                if(unread>0 || w.id in manualUnreadWindows) {
+                                if(w.id in mutedWindows) {
+                                    Box(Modifier.offset(x=28.dp-iconInset,y=(-2).dp).size(13.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant,androidx.compose.foundation.shape.CircleShape)
+                                        .border(1.dp,MaterialTheme.colorScheme.background,androidx.compose.foundation.shape.CircleShape)
+                                        .semantics {testTag="Tab muted badge ${w.id}"},
+                                        contentAlignment=Alignment.Center) {
+                                        ChromeSymbol(ChromeIcon.BELL_OFF,Modifier.size(9.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                } else if(unread>0 || w.id in manualUnreadWindows) {
                                     Box(Modifier.offset(x=32.dp-iconInset,y=(-.5).dp).size(8.dp)
                                         .border(1.5.dp,MaterialTheme.colorScheme.background,androidx.compose.foundation.shape.CircleShape)
                                         .background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape)
@@ -805,6 +829,10 @@ private val workingPhase by lazy {
                         if(onToggleUnread!=null) {
                             val marked=w.id in manualUnreadWindows
                             TerminalMenuItem(if(marked) "Mark as read" else "Mark as unread",ChromeIcon.EYE,enabled=enabled,onClick={menuId=null;onToggleUnread(w)})
+                        }
+                        if(onToggleMute!=null) {
+                            val muted=w.id in mutedWindows
+                            TerminalMenuItem(if(muted) "Unmute tab" else "Mute tab",if(muted) ChromeIcon.BELL else ChromeIcon.BELL_OFF,enabled=enabled,onClick={menuId=null;onToggleMute(w)})
                         }
                         TerminalMenuItem("Close tab",ChromeIcon.CLOSE,enabled=enabled,onClick={menuId=null;onClose(w)})
                     }

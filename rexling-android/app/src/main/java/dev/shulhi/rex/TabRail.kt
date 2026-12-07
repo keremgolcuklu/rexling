@@ -113,6 +113,7 @@ private const val sidebarTransitionMillis=180
     side: TabBarPosition,style: TabRailStyle,paneTitle: (WindowItem,Int)->String={_,_->""},paneWorking: (WindowItem)->Boolean={false},
     onClose: (WindowItem)->Unit={},onMove: (String,String?)->Boolean={_,_->false},reorderKey: String="",
     paneProgress: (WindowItem)->TerminalProgress?={null},tabAttention: (WindowItem)->Int={0},animateWorking: Boolean=true,
+    mutedWindows: Set<String> = emptySet(),onToggleMute: ((WindowItem)->Unit)?=null,
     onStyle: (TabRailStyle)->Unit={},extendUnderNav: Boolean=false,onNewTab: (() -> Unit)?=null,
     windowWidthDp: Int=0,sessions: TabRailSessions?=null,headerOverlap: ()->Int={0},
     swipeBackdrop: PaneSwipeBackdrop?=null,hazeState: HazeState?=null,actions: @Composable ()->Unit) {
@@ -262,7 +263,16 @@ private const val sidebarTransitionMillis=180
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.semantics {testTag="Tab program icon ${w.id}"},contentAlignment=Alignment.Center) {
                             ProgramStack(programs,pane,fixedSlot=true)
-                            if(unread>0) {
+                            if(w.id in mutedWindows) {
+                                val iconInset=(36.dp-programStackPaintedWidth(programs.size))/2
+                                Box(Modifier.align(Alignment.TopEnd).offset(x=5.dp-iconInset,y=(-3).dp).size(13.dp)
+                                    .border(1.dp,if(active) scheme.surfaceVariant else scheme.surface,CircleShape)
+                                    .background(scheme.surfaceVariant,CircleShape)
+                                    .semantics {testTag="Tab muted badge ${w.id}"},
+                                    contentAlignment=Alignment.Center) {
+                                    ChromeSymbol(ChromeIcon.BELL_OFF,Modifier.size(9.dp),scheme.onSurfaceVariant)
+                                }
+                            } else if(unread>0) {
                                 val iconInset=(36.dp-programStackPaintedWidth(programs.size))/2
                                 Box(Modifier.align(Alignment.TopEnd).offset(x=4.dp-iconInset,y=(-2).dp).size(10.dp)
                                     .border(1.5.dp,if(active) scheme.surfaceVariant else scheme.surface,CircleShape)
@@ -277,6 +287,10 @@ private const val sidebarTransitionMillis=180
                     DropdownMenu(menuId==w.id,{menuId=null},containerColor=scheme.surface,tonalElevation=0.dp) {
                         TerminalMenuItem("Move up",ChromeIcon.UP,enabled=enabled && i>0,onClick={menuId=null;moveBy(-1)})
                         TerminalMenuItem("Move down",ChromeIcon.DOWN,enabled=enabled && i<windows.lastIndex,onClick={menuId=null;moveBy(1)})
+                        if(onToggleMute!=null) {
+                            val muted=w.id in mutedWindows
+                            TerminalMenuItem(if(muted) "Unmute tab" else "Mute tab",if(muted) ChromeIcon.BELL else ChromeIcon.BELL_OFF,enabled=enabled,onClick={menuId=null;onToggleMute(w)})
+                        }
                         TerminalMenuItem("Close tab",ChromeIcon.CLOSE,enabled=enabled,onClick={menuId=null;onClose(w)})
                     }
                 }

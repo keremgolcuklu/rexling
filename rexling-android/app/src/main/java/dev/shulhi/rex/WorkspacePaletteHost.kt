@@ -3,6 +3,7 @@ package dev.shulhi.rex
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -34,6 +35,8 @@ internal fun WorkspacePaletteHost(
     tiles: List<PanePlacement>?,
     floating: List<BlockItem>,
     activityBadges: ActivityBadges,
+    mutedWindows: Set<String>,
+    onToggleMuteTab: (WindowItem) -> Unit,
     paneLastActiveMs: () -> Map<String, Long>,
     recentCommands: List<String>,
     onRecentCommandsChange: (List<String>) -> Unit,
@@ -75,7 +78,7 @@ internal fun WorkspacePaletteHost(
         model.keyboardToolbarUseSymbols, model.keyboardToolbarHaptics,
         model.floatingTabBar, model.keepScreenAwake, model.enterSubmits, model.hideKeyboardAfterSending,
         model.terminalBellSound, unfoldedFullScreen, multiplePanes, chosenBlock, chosenFloating, tiledCount,
-        window, windows, model.sessionTargets, currentSessionKey, model.lastSessionKey, model.connectedCount,
+        window, windows, mutedWindows, state.directories[chosen], model.sessionTargets, currentSessionKey, model.lastSessionKey, model.connectedCount,
         model.themes, customCommands,
     ) {
         buildWorkspacePaletteItems(
@@ -86,6 +89,8 @@ internal fun WorkspacePaletteHost(
             context = context,
             windows = windows,
             window = window,
+            mutedWindows = mutedWindows,
+            onToggleMuteTab = onToggleMuteTab,
             displayedSession = displayedSession,
             currentSessionKey = currentSessionKey,
             chosen = chosen,
@@ -181,6 +186,8 @@ private fun buildWorkspacePaletteItems(
     context: Context,
     windows: List<WindowItem>,
     window: WindowItem?,
+    mutedWindows: Set<String>,
+    onToggleMuteTab: (WindowItem) -> Unit,
     displayedSession: String,
     currentSessionKey: String,
     chosen: String,
@@ -299,6 +306,20 @@ private fun buildWorkspacePaletteItems(
     add(CommandPaletteItem("setting:toolbar-haptics", "Key Bar: Haptic Feedback", "", CommandCategory.SETTINGS, ChromeIcon.KEYBOARD, listOf("keyboard", "toolbar", "haptic", "vibration"), searchOnly = true, checked = model.keyboardToolbarHaptics) { model.changeKeyboardToolbarHaptics(!model.keyboardToolbarHaptics) })
 
     add(CommandPaletteItem("pane:overview", "Tab overview", "Visual preview grid of open tabs", CommandCategory.PANES, ChromeIcon.SPLIT, listOf("grid", "preview", "tabs", "windows"), shortcut = "Ctrl+Shift+O", enabled = windows.isNotEmpty()) { sheets.tabOverview = true })
+    add(CommandPaletteItem("pane:go-directory", "Go to Directory…", state.directories[chosen].orEmpty(), CommandCategory.PANES, ChromeIcon.FOLDER, listOf("cd", "folder", "path", "directory", "navigate", "open"), enabled = state.connected || client.hasScreen) { sheets.goToDirectoryOpen = true })
+    if (chosen.isNotBlank()) {
+        add(CommandPaletteItem("pane:copy-id", "Copy block ID", chosen, CommandCategory.PANES, ChromeIcon.COPY, listOf("pane", "block", "id", "identifier", "clipboard", "agent", "capture")) {
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                .setPrimaryClip(ClipData.newPlainText("Rex block ID", chosen))
+            Toast.makeText(context, "Copied block ID", Toast.LENGTH_SHORT).show()
+        })
+    }
+    if (window != null && displayedSession.isNotBlank()) {
+        val isWindowMuted = window.id in mutedWindows
+        add(CommandPaletteItem("pane:mute-tab", if (isWindowMuted) "Unmute tab" else "Mute tab", window.label, CommandCategory.PANES, if (isWindowMuted) ChromeIcon.BELL else ChromeIcon.BELL_OFF, listOf("mute", "silence", "quiet", "bell", "notifications", "tab", "window"), checked = isWindowMuted) {
+            onToggleMuteTab(window)
+        })
+    }
     add(CommandPaletteItem("pane:new-tab", "New tab", "", CommandCategory.PANES, ChromeIcon.ADD, listOf("window", "terminal"), enabled = canMutateSession) { client.createTab() })
     if (chosen.isNotBlank()) {
         add(CommandPaletteItem("pane:split-right", "Split right", "Open pane beside current", CommandCategory.PANES, ChromeIcon.SPLIT_RIGHT, listOf("horizontal", "new pane"), enabled = canMutateSession) {

@@ -480,6 +480,8 @@ struct Actor {
     has_connected_once: bool,
     keymap_hash: String,
     keymap_reply: Option<ProgramTask>,
+    dir_listing: Value,
+    dir_listing_reply: Option<(u64, ProgramTask)>,
     rex_actions: Value,
     rex_bindings: Value,
     action_replies: VecDeque<(String, ProgramTask)>,
@@ -587,6 +589,8 @@ impl Actor {
             has_connected_once: false,
             keymap_hash: String::new(),
             keymap_reply: None,
+            dir_listing: Value::Null,
+            dir_listing_reply: None,
             rex_actions: json!([]),
             rex_bindings: json!([]),
             action_replies: VecDeque::new(),
@@ -681,6 +685,7 @@ impl Actor {
                 "activePrompt":self.pending_prompts.front().cloned().unwrap_or(Value::Null),
                 "clientActions":self.client_action_events,
                 "actionNotice":self.action_notice,
+                "dirListing":self.dir_listing,
                 "search":search,
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog,"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
@@ -799,6 +804,23 @@ impl Actor {
                         self.rex_bindings = keymap["bindings"].as_array().cloned().map(Value::Array).unwrap_or_else(|| json!([]));
                         self.publish();
                     }
+                },
+                result=async {match &mut self.dir_listing_reply {
+                    Some((_, reply))=>reply.await,None=>pending().await
+                }}=>{
+                    let request_id = self.dir_listing_reply.take().map(|(id, _)| id).unwrap_or(0);
+                    match result {
+                        Ok(mut listing) => {
+                            if let Some(obj) = listing.as_object_mut() {
+                                obj.insert("requestId".to_owned(), json!(request_id));
+                            }
+                            self.dir_listing = listing;
+                        }
+                        Err(_) => {
+                            self.dir_listing = json!({"requestId": request_id, "status": "error", "entries": []});
+                        }
+                    }
+                    self.publish();
                 },
                 result=async {match self.action_replies.front_mut() {
                     Some((_, reply))=>reply.await,None=>pending().await
@@ -1073,6 +1095,7 @@ impl Actor {
         self.mirror.clear();
         self.progress_reports.clear();self.terminal_notifications.clear();self.terminal_bell=Value::Null;self.rtt_ms=None;self.activity_dirty=true;
         self.keymap_hash.clear();self.keymap_reply=None;self.rex_actions=json!([]);self.rex_bindings=json!([]);
+        self.dir_listing=Value::Null;self.dir_listing_reply=None;
         self.action_replies.clear();self.client_reply_tasks.clear();self.pending_prompts.clear();
         self.client_action_events.clear();self.action_notice=Value::Null;
         self.commands.clear();self.input_acks.clear();
@@ -1806,6 +1829,46 @@ impl Actor {
                     })).await
                 {
                     self.keymap_reply = Some(Box::pin(reply.receive()) as ProgramTask);
+                }
+            }
+            "list_dir" => {
+                let request_id = value["requestId"].as_u64().unwrap_or(0);
+                let path = value["path"].as_str().unwrap_or("").to_owned();
+                let prefix = value["prefix"].as_str().unwrap_or("").to_owned();
+                let limit = value["limit"].as_u64().unwrap_or(100).clamp(1, 500);
+                let session_id = value["session"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&self.selected_session)
+                    .to_owned();
+                let block_id = value["block"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&self.selected_block)
+                    .to_owned();
+                if session_id.is_empty() || block_id.is_empty() {
+                    self.dir_listing = json!({"requestId": request_id, "status": "unavailable", "entries": []});
+                    self.dir_listing_reply = None;
+                    self.publish();
+                    return Ok(());
+                }
+                let mut args = json!({"path": path, "limit": limit});
+                if !prefix.is_empty() {
+                    args["prefix"] = json!(prefix);
+                }
+                if let Some(control) = self.control.as_mut()
+                    && let Ok(reply) = control
+                        .start_call(
+                            "com.superlogical.terminal.list_dir",
+                            json!({"session_id": session_id, "block_id": block_id, "args": args}),
+                        )
+                        .await
+                {
+                    self.dir_listing_reply = Some((request_id, Box::pin(reply.receive()) as ProgramTask));
+                } else {
+                    self.dir_listing = json!({"requestId": request_id, "status": "unavailable", "entries": []});
+                    self.dir_listing_reply = None;
+                    self.publish();
                 }
             }
             "program_resume" => {

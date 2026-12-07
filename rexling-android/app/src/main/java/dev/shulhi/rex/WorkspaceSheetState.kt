@@ -51,16 +51,17 @@ internal class WorkspaceSheetState(
     var paletteRename by mutableStateOf<TerminalRenameTarget?>(null)
     var diagnosticsOpen by mutableStateOf(false)
     var composerOpen by mutableStateOf(false)
+    var goToDirectoryOpen by mutableStateOf(false)
     var dockFloatingPane by mutableStateOf<String?>(null)
 
     fun isPaneObscured(activityVisible: Boolean): Boolean =
-        homeOpen || menu || quickSwitcherOpen || activityVisible || picker.isNotEmpty() ||
+        homeOpen || menu || quickSwitcherOpen || goToDirectoryOpen || activityVisible || picker.isNotEmpty() ||
             preferencesOpen || networkSettings || sshKeysSettings || servers || addServer ||
             forwards || newSession || appearance || about || neovimSettings || toolbarSettings ||
             controlSettings || alerts || fontPicker || closeTarget != null || dockFloatingPane != null
 
     fun needsWorkspaceBackdrop(hasActivePrompt: Boolean, activityVisible: Boolean): Boolean =
-        hasActivePrompt || quickSwitcherOpen || customCommandsOpen || forwards || preferencesOpen ||
+        hasActivePrompt || quickSwitcherOpen || goToDirectoryOpen || customCommandsOpen || forwards || preferencesOpen ||
             servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings ||
             toolbarSettings || controlSettings || fontPicker || alerts ||
             picker == "tabs" || picker == "panes" || picker == "sessions" ||
@@ -68,7 +69,7 @@ internal class WorkspaceSheetState(
 
     fun canHandleHomeBack(activityVisible: Boolean, hasActivePrompt: Boolean): Boolean =
         !homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu &&
-            !quickSwitcherOpen && picker.isEmpty() && !preferencesOpen && !servers &&
+            !quickSwitcherOpen && !goToDirectoryOpen && picker.isEmpty() && !preferencesOpen && !servers &&
             !activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards &&
             !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings &&
             !fontPicker && !alerts && !newSession && !addServer && closeTarget == null &&
