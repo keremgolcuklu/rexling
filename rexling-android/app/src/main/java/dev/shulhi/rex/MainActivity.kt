@@ -3,8 +3,6 @@ package dev.shulhi.rex
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -1007,8 +1005,6 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.background(background).then(navigationPadding)) {content()}
     }
 }
-
-private fun getClipboard(context: Context)=context.getSystemService(Context.CLIPBOARD_SERVICE)
 
 /** Sessions grouped by server, with search, New session, rename and close. A page of [TabPaneSwitcher]. */
 @Composable internal fun SessionsPage(targets: List<SessionTarget>,current: String,last: String,canCreate: Boolean,closing: String,error: String,onCloseSession: (SessionTarget)->Unit,onRenameSession: (SessionTarget,String)->Boolean,onSelect: (String)->Unit,onNew: ()->Unit,

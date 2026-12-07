@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
@@ -178,56 +179,15 @@ internal fun WorkspaceHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "search-bar") {
-                    AnimatedVisibility(
+                    HomeSearchBar(
                         visible = searchOpen,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 4.dp)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(cardBg)
-                                .border(0.75.dp, glassBorder, RoundedCornerShape(999.dp))
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(16.dp), colors.onSurfaceVariant)
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        "Search sessions & tabs…",
-                                        fontSize = 14.sp,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
-                                    cursorBrush = SolidColor(colors.primary),
-                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button) {
-                                        if (query.isNotEmpty()) query = "" else searchOpen = false
-                                    }
-                                    .semantics { contentDescription = "Close search" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(14.dp), colors.onSurfaceVariant)
-                            }
-                        }
-                    }
+                        query = query,
+                        onQueryChange = { query = it },
+                        onClose = { searchOpen = false },
+                        focusRequester = searchFocus,
+                        cardBg = cardBg,
+                        glassBorder = glassBorder,
+                    )
                 }
 
                 if (activityMode) {
@@ -257,57 +217,18 @@ internal fun WorkspaceHomeScreen(
                         sections.forEach { (sectionKey, sectionTitle, targets) ->
                             val collapsed = sectionKey in collapsedActivity && query.isBlank()
                             item(key = "act:$sectionKey") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable(role = Role.Button) {
-                                                collapsedActivity = if (collapsed) collapsedActivity - sectionKey else collapsedActivity + sectionKey
-                                            }
-                                            .padding(horizontal = 2.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            sectionTitle,
-                                            modifier = Modifier.weight(1f),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                        ChromeSymbol(
-                                            ChromeIcon.CHEVRON,
-                                            Modifier.size(14.dp).rotate(if (collapsed) -90f else 0f),
-                                            colors.onSurfaceVariant,
-                                        )
-                                    }
-                                    AnimatedVisibility(
-                                        visible = !collapsed,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut(),
-                                    ) {
-                                        Column(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(22.dp))
-                                                .background(cardBg)
-                                                .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp)),
-                                        ) {
-                                            targets.forEachIndexed { idx, target ->
-                                                HomeActivityRow(
-                                                    target = target,
-                                                    onClick = { onOpenActivityTarget(target) },
-                                                )
-                                                if (idx < targets.lastIndex) {
-                                                    HorizontalDivider(
-                                                        modifier = Modifier.padding(start = 60.dp, end = 16.dp),
-                                                        thickness = 0.5.dp,
-                                                        color = dividerColor,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                HomeActivitySectionCard(
+                                    title = sectionTitle,
+                                    targets = targets,
+                                    collapsed = collapsed,
+                                    cardBg = cardBg,
+                                    cardBorder = cardBorder,
+                                    dividerColor = dividerColor,
+                                    onToggleCollapse = {
+                                        collapsedActivity = if (collapsed) collapsedActivity - sectionKey else collapsedActivity + sectionKey
+                                    },
+                                    onOpenTarget = onOpenActivityTarget,
+                                )
                             }
                         }
                     }
@@ -685,117 +606,291 @@ internal fun WorkspaceHomeScreen(
             }
 
             // Rex iOS-style floating bottom bar: (Settings) on left, (Search | Palette) + (Activity) on right
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(glassBg)
-                        .border(0.75.dp, glassBorder, CircleShape)
-                        .clickable(role = Role.Button, onClick = onOpenSettings)
-                        .semantics { contentDescription = "Settings" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ChromeSymbol(ChromeIcon.SETTINGS, Modifier.size(21.dp), colors.onSurface)
+            HomeBottomBar(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                glassBg = glassBg,
+                glassBorder = glassBorder,
+                searchOpen = searchOpen,
+                activityMode = activityMode,
+                activityUnreadCount = activityUnreadCount,
+                onOpenSettings = onOpenSettings,
+                onToggleSearch = {
+                    searchOpen = !searchOpen
+                    if (!searchOpen) query = ""
+                },
+                onOpenCommandPalette = onOpenCommandPalette,
+                onToggleActivity = { activityMode = !activityMode },
+            )
+        }
+    }
+
+    HomeSessionDialogs(
+        closeSessionTarget = closeSessionTarget,
+        onDismissClose = { closeSessionTarget = null },
+        onConfirmClose = { target ->
+            closeSessionTarget = null
+            onCloseSession(target)
+        },
+        renameSessionTarget = renameSessionTarget,
+        onDismissRename = { renameSessionTarget = null },
+        onConfirmRename = { target, name ->
+            if (onRenameSession(target, name)) renameSessionTarget = null
+        },
+    )
+}
+
+@Composable
+private fun HomeSearchBar(
+    visible: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    focusRequester: FocusRequester,
+    cardBg: Color,
+    glassBorder: Color,
+) {
+    val colors = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(cardBg)
+                .border(0.75.dp, glassBorder, RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(16.dp), colors.onSurfaceVariant)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        "Search sessions & tabs…",
+                        fontSize = 14.sp,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(glassBg)
-                            .border(0.75.dp, glassBorder, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
-                                    searchOpen = !searchOpen
-                                    if (!searchOpen) query = ""
-                                }
-                                .semantics { contentDescription = "Search sessions and tabs" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ChromeSymbol(
-                                ChromeIcon.SEARCH,
-                                Modifier.size(19.dp),
-                                if (searchOpen) colors.primary else colors.onSurface,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onOpenCommandPalette)
-                                .semantics { contentDescription = "Command palette" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ChromeSymbol(ChromeIcon.CMD, Modifier.size(18.dp), colors.onSurface)
-                        }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                )
+            }
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        if (query.isNotEmpty()) onQueryChange("") else onClose()
                     }
+                    .semantics { contentDescription = "Close search" },
+                contentAlignment = Alignment.Center,
+            ) {
+                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(14.dp), colors.onSurfaceVariant)
+            }
+        }
+    }
+}
 
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(if (activityMode) colors.primary else glassBg)
-                            .border(0.75.dp, if (activityMode) colors.primary else glassBorder, CircleShape)
-                            .clickable(role = Role.Button) { activityMode = !activityMode }
-                            .semantics { contentDescription = if (activityMode) "Show sessions" else "Show activity" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChromeSymbol(
-                            ChromeIcon.EYE,
-                            Modifier.size(21.dp),
-                            if (activityMode) colors.onPrimary else colors.onSurface,
+@Composable
+private fun HomeActivitySectionCard(
+    title: String,
+    targets: List<ActivityTarget>,
+    collapsed: Boolean,
+    cardBg: Color,
+    cardBorder: Color,
+    dividerColor: Color,
+    onToggleCollapse: () -> Unit,
+    onOpenTarget: (ActivityTarget) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggleCollapse)
+                .padding(horizontal = 2.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurfaceVariant,
+            )
+            ChromeSymbol(
+                ChromeIcon.CHEVRON,
+                Modifier.size(14.dp).rotate(if (collapsed) -90f else 0f),
+                colors.onSurfaceVariant,
+            )
+        }
+        AnimatedVisibility(
+            visible = !collapsed,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(cardBg)
+                    .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp)),
+            ) {
+                targets.forEachIndexed { idx, target ->
+                    HomeActivityRow(
+                        target = target,
+                        onClick = { onOpenTarget(target) },
+                    )
+                    if (idx < targets.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+                            thickness = 0.5.dp,
+                            color = dividerColor,
                         )
-                        if (!activityMode && activityUnreadCount > 0) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-10).dp, y = 10.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.primary),
-                            )
-                        }
                     }
                 }
             }
         }
     }
+}
 
+@Composable
+private fun HomeBottomBar(
+    modifier: Modifier,
+    glassBg: Color,
+    glassBorder: Color,
+    searchOpen: Boolean,
+    activityMode: Boolean,
+    activityUnreadCount: Int,
+    onOpenSettings: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onOpenCommandPalette: () -> Unit,
+    onToggleActivity: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(glassBg)
+                .border(0.75.dp, glassBorder, CircleShape)
+                .clickable(role = Role.Button, onClick = onOpenSettings)
+                .semantics { contentDescription = "Settings" },
+            contentAlignment = Alignment.Center,
+        ) {
+            ChromeSymbol(ChromeIcon.SETTINGS, Modifier.size(21.dp), colors.onSurface)
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(glassBg)
+                    .border(0.75.dp, glassBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onToggleSearch)
+                        .semantics { contentDescription = "Search sessions and tabs" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ChromeSymbol(
+                        ChromeIcon.SEARCH,
+                        Modifier.size(19.dp),
+                        if (searchOpen) colors.primary else colors.onSurface,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onOpenCommandPalette)
+                        .semantics { contentDescription = "Command palette" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.CMD, Modifier.size(18.dp), colors.onSurface)
+                }
+            }
+
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (activityMode) colors.primary else glassBg)
+                    .border(0.75.dp, if (activityMode) colors.primary else glassBorder, CircleShape)
+                    .clickable(role = Role.Button, onClick = onToggleActivity)
+                    .semantics { contentDescription = if (activityMode) "Show sessions" else "Show activity" },
+                contentAlignment = Alignment.Center,
+            ) {
+                ChromeSymbol(
+                    ChromeIcon.EYE,
+                    Modifier.size(21.dp),
+                    if (activityMode) colors.onPrimary else colors.onSurface,
+                )
+                if (!activityMode && activityUnreadCount > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-10).dp, y = 10.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSessionDialogs(
+    closeSessionTarget: SessionTarget?,
+    onDismissClose: () -> Unit,
+    onConfirmClose: (SessionTarget) -> Unit,
+    renameSessionTarget: SessionTarget?,
+    onDismissRename: () -> Unit,
+    onConfirmRename: (SessionTarget, String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     closeSessionTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { closeSessionTarget = null },
+            onDismissRequest = onDismissClose,
             title = { Text("Close session?") },
             text = { Text("Close “${target.session.label}” on ${target.server.label}? This ends all running tabs and panes in this session.") },
             confirmButton = {
-                TextButton(onClick = {
-                    val closing = target
-                    closeSessionTarget = null
-                    onCloseSession(closing)
-                }) {
+                TextButton(onClick = { onConfirmClose(target) }) {
                     Text("Close", color = colors.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { closeSessionTarget = null }) {
+                TextButton(onClick = onDismissClose) {
                     Text("Cancel")
                 }
             },
@@ -805,7 +900,7 @@ internal fun WorkspaceHomeScreen(
     renameSessionTarget?.let { target ->
         var draft by remember(target.key) { mutableStateOf(target.session.label) }
         AlertDialog(
-            onDismissRequest = { renameSessionTarget = null },
+            onDismissRequest = onDismissRename,
             title = { Text("Rename session") },
             text = {
                 OutlinedTextField(
@@ -820,17 +915,13 @@ internal fun WorkspaceHomeScreen(
             confirmButton = {
                 TextButton(
                     enabled = draft.trim().isNotEmpty(),
-                    onClick = {
-                        if (onRenameSession(target, draft.trim())) {
-                            renameSessionTarget = null
-                        }
-                    },
+                    onClick = { onConfirmRename(target, draft.trim()) },
                 ) {
                     Text("Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameSessionTarget = null }) {
+                TextButton(onClick = onDismissRename) {
                     Text("Cancel")
                 }
             },
