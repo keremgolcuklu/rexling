@@ -127,6 +127,34 @@ internal fun WorkspaceHomeScreen(
             source.server.id to source.panes.groupBy { it.session.id }
         }
     }
+    val activitySections = remember(activityMode, activitySources, query) {
+        if (!activityMode) emptyList()
+        else {
+            val allTargets = activitySources.flatMap { source ->
+                ActivityCatalog.records(source, ActivityFilter.ALL).map { ActivityTarget(source.server, it) }
+            }.filter { target ->
+                if (query.isBlank()) true
+                else target.record.label.contains(query, ignoreCase = true) ||
+                    target.record.sessionLabel.contains(query, ignoreCase = true) ||
+                    target.server.label.contains(query, ignoreCase = true)
+            }
+            val needsYou = mutableListOf<ActivityTarget>()
+            val workingList = mutableListOf<ActivityTarget>()
+            val doneList = mutableListOf<ActivityTarget>()
+            for (target in allTargets) {
+                when (target.record.state) {
+                    ActivityState.BLOCKED, ActivityState.ERROR -> needsYou.add(target)
+                    ActivityState.WORKING -> workingList.add(target)
+                    ActivityState.DONE, ActivityState.IDLE -> doneList.add(target)
+                }
+            }
+            buildList {
+                if (needsYou.isNotEmpty()) add(Triple("needs-you", "Needs you", needsYou))
+                if (workingList.isNotEmpty()) add(Triple("working", "Working", workingList))
+                if (doneList.isNotEmpty()) add(Triple("done", "Done", doneList))
+            }
+        }
+    }
 
     val cardBg = if (dark) colors.surfaceContainerHigh else colors.surfaceContainerLow
     val cardBorder = colors.onSurface.copy(alpha = if (dark) 0.08f else 0.07f)
@@ -203,21 +231,7 @@ internal fun WorkspaceHomeScreen(
                 }
 
                 if (activityMode) {
-                    val allTargets = activitySources.flatMap { source ->
-                        ActivityCatalog.records(source, ActivityFilter.ALL).map { ActivityTarget(source.server, it) }
-                    }.filter { target ->
-                        if (query.isBlank()) true
-                        else listOf(target.record.label, target.record.sessionLabel, target.server.label)
-                            .any { it.contains(query, ignoreCase = true) }
-                    }
-                    val needsYou = allTargets.filter { it.record.state in listOf(ActivityState.BLOCKED, ActivityState.ERROR) }
-                    val workingList = allTargets.filter { it.record.state == ActivityState.WORKING }
-                    val doneList = allTargets.filter { it.record.state == ActivityState.DONE || it.record.state == ActivityState.IDLE }
-                    val sections = listOf(
-                        Triple("needs-you", "Needs you", needsYou),
-                        Triple("working", "Working", workingList),
-                        Triple("done", "Done", doneList),
-                    ).filter { it.third.isNotEmpty() }
+                    val sections = activitySections
 
                     if (sections.isEmpty()) {
                         item(key = "activity-empty") {

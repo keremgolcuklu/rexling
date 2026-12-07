@@ -27,6 +27,8 @@ internal class TerminalCursorTrail {
     private val toRect = RectF()
     private val tailRect = RectF()
     private val headRect = RectF()
+    private val innerTail = RectF()
+    private val innerHead = RectF()
     private var startMs = 0L
     private var durationMs = 240L
     private var active = false
@@ -330,8 +332,8 @@ internal class TerminalCursorTrail {
 
     private fun drawCoreFilament(canvas: Canvas, color: Int, alpha: Int) {
         if (alpha <= 2) return
-        val innerTail = RectF(tailRect)
-        val innerHead = RectF(headRect)
+        innerTail.set(tailRect)
+        innerHead.set(headRect)
         scaleRectAboutCenter(innerTail, 0.42f)
         scaleRectAboutCenter(innerHead, 0.48f)
         buildConvexHullPath(innerTail, innerHead, corePath)
