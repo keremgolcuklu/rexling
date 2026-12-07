@@ -35,6 +35,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -853,12 +859,12 @@ private data class SettingsSearchEntry(
         val previewPalette=LocalTerminalPalette.current
         val previewFont=remember(terminalFontFamily) {
             when(terminalFontFamily) {
-                TerminalFontFamily.JETBRAINS_NERD -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.jetbrains_nerd_regular))
-                TerminalFontFamily.GEIST_MONO -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.geist_mono_regular))
-                TerminalFontFamily.FIRA_CODE -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.fira_code_regular))
-                TerminalFontFamily.ROBOTO_MONO -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.roboto_mono_regular))
-                TerminalFontFamily.JETBRAINS_MONO -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.jetbrains_mono_regular))
-                TerminalFontFamily.SYSTEM_MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+                TerminalFontFamily.JETBRAINS_NERD -> FontFamily(Font(R.font.jetbrains_nerd_regular))
+                TerminalFontFamily.GEIST_MONO -> FontFamily(Font(R.font.geist_mono_regular))
+                TerminalFontFamily.FIRA_CODE -> FontFamily(Font(R.font.fira_code_regular))
+                TerminalFontFamily.ROBOTO_MONO -> FontFamily(Font(R.font.roboto_mono_regular))
+                TerminalFontFamily.JETBRAINS_MONO -> FontFamily(Font(R.font.jetbrains_mono_regular))
+                TerminalFontFamily.SYSTEM_MONO -> FontFamily.Monospace
             }
         }
         Column(
@@ -878,18 +884,18 @@ private data class SettingsSearchEntry(
             val purple=Color(previewPalette.ansi.getOrElse(5) {previewPalette.accent})
             val feature=if(terminalLigatures) "'liga' 1, 'calt' 1" else "'liga' 0, 'calt' 0"
             val previewSp=fontSize.coerceIn(9f,20f)
-            val previewStyle=androidx.compose.ui.text.TextStyle(
+            val previewStyle=TextStyle(
                 fontFamily=previewFont,
                 fontSize=previewSp.sp,
                 lineHeight=(previewSp*1.35f*terminalLineHeight.multiplier).sp,
                 fontFeatureSettings=feature,
             )
             Text(
-                androidx.compose.ui.text.buildAnnotatedString {
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color=green))
+                buildAnnotatedString {
+                    pushStyle(SpanStyle(color=green))
                     append("user@host")
                     pop()
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color=fg))
+                    pushStyle(SpanStyle(color=fg))
                     append(":~$ echo \"Hello, World!\"")
                     pop()
                 },
@@ -898,14 +904,14 @@ private data class SettingsSearchEntry(
             )
             Text("Hello, World!",style=previewStyle.copy(color=fg),maxLines=1)
             Text(
-                androidx.compose.ui.text.buildAnnotatedString {
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color=purple))
+                buildAnnotatedString {
+                    pushStyle(SpanStyle(color=purple))
                     append("-> != => ")
                     pop()
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color=yellow,fontWeight=FontWeight.Bold))
+                    pushStyle(SpanStyle(color=yellow,fontWeight=FontWeight.Bold))
                     append("**bold** ")
                     pop()
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan,fontStyle=androidx.compose.ui.text.font.FontStyle.Italic))
+                    pushStyle(SpanStyle(color=cyan,fontStyle=FontStyle.Italic))
                     append("_italic_")
                     pop()
                 },

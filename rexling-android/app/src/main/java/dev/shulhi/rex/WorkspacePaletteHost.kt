@@ -21,7 +21,6 @@ internal fun WorkspacePaletteHost(
     activeWindowId: String,
     displayedSession: String,
     currentSessionKey: String,
-    sessionLabel: String?,
     chosen: String,
     liveBlock: String,
     chosenBlock: BlockItem?,
@@ -116,61 +115,10 @@ internal fun WorkspacePaletteHost(
 
     if (sheets.menu) {
         TerminalActionsDrawer(
-            title = if (chosenBlock == null) "Terminal actions" else paneTitle,
-            subtitle = listOfNotNull(sessionLabel, model.activeServer.label.takeIf { model.servers.isNotEmpty() }).joinToString(" · "),
-            status = if (state.connected) if (controlled) "In control" else "Viewing terminal" else state.phase,
-            dimensions = client.screenDimensions,
-            controlled = controlled,
-            ownership = if (canTakeControl) ({
-                if (controlled) client.releaseControl() else client.takeControl()
-            }) else null,
-            quickActions = listOfNotNull(
-                TerminalDrawerAction("Paste", ChromeIcon.PASTE, enabled = controlled) { onPasteClipboard() },
-                TerminalDrawerAction("Image", ChromeIcon.IMAGE, enabled = canAttach, run = onChooseImage),
-                TerminalDrawerAction("Attach file", ChromeIcon.FILE, enabled = canAttach, run = onChooseFile),
-                TerminalDrawerAction("Copy viewport", ChromeIcon.COPY, enabled = client.hasScreen) {
-                    client.terminal.value?.let { screen ->
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("Rex terminal", screen.plainText()))
-                    }
-                },
-                if (unfoldedFullScreen) {
-                    TerminalDrawerAction(
-                        if (multiplePanes) "Single pane" else "Multiple panes",
-                        if (multiplePanes) ChromeIcon.ZOOM else ChromeIcon.SPLIT,
-                    ) {
-                        model.changePaneLayout(paneOrientation, !multiplePanes)
-                    }
-                } else null,
-                TerminalDrawerAction(
-                    if (palette.dark) "Light theme" else "Dark theme",
-                    if (palette.dark) ChromeIcon.SUN else ChromeIcon.MOON,
-                ) {
-                    model.changeAppearance(if (palette.dark) Appearance.LIGHT else Appearance.DARK)
-                },
-            ),
-            actions = listOf(
-                TerminalDrawerAction("Find in terminal", ChromeIcon.SEARCH, enabled = client.hasScreen) { sheets.terminalSearchOpen = true },
-                TerminalDrawerAction("New session", ChromeIcon.ADD, enabled = ready, opensDrawer = true) { sheets.newSession = true },
-                TerminalDrawerAction("Port forwarding", ChromeIcon.SERVER, opensDrawer = true) { sheets.forwards = true },
-                TerminalDrawerAction("Servers · ${model.connectedCount} connected", ChromeIcon.SERVER, opensDrawer = true) { sheets.servers = true },
-                TerminalDrawerAction("Refresh sessions", ChromeIcon.REFRESH, enabled = state.connected) { client.refresh() },
-            ),
-            showProgramResume = showProgramResume,
-            programResume = state.programResume,
-            transportLabel = when {
-                !state.connected -> ""
-                NetworkSettings.route(model.activeServer.endpoint) == ServerNetworkRoute.BUILTIN -> "Tailscale"
-                model.activeServer.endpoint.startsWith("ssh://", ignoreCase = true) -> "SSH"
-                else -> "HTTPS"
-            },
-            rttMs = if (state.connected) state.rttMs else null,
-            reconnectCount = if (state.connected) state.reconnectCount else 0,
-            onDiagnostics = { sheets.closeCommandPalette(); sheets.diagnosticsOpen = true },
-            onPreferences = { sheets.preferencesOpen = true },
-            onClosePane = chosenBlock?.takeIf { ready }?.let { block -> { sheets.closeTarget = onClosePaneTarget(block) } },
             onDismiss = { sheets.closeCommandPalette() },
             hazeState = workspaceHaze,
+            showProgramResume = showProgramResume,
+            programResume = state.programResume,
             paletteItems = paletteItems,
             recentIds = recentCommands,
             onExecuted = { id ->

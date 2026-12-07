@@ -66,14 +66,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import dev.chrisbanes.haze.HazeState
 
-internal data class TerminalDrawerAction(
-    val label: String,
-    val icon: ChromeIcon,
-    val enabled: Boolean = true,
-    val opensDrawer: Boolean = false,
-    val run: () -> Unit,
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun FloatingGlassPanel(
     hazeState: HazeState?,
@@ -161,24 +153,10 @@ internal data class TerminalDrawerAction(
 }
 
 @Composable internal fun TerminalActionsDrawer(
-    title: String,
-    subtitle: String,
-    status: String,
-    dimensions: Pair<Int, Int>?,
-    controlled: Boolean,
-    ownership: (() -> Unit)?,
-    @Suppress("UNUSED_PARAMETER") quickActions: List<TerminalDrawerAction>,
-    @Suppress("UNUSED_PARAMETER") actions: List<TerminalDrawerAction>,
-    onPreferences: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onClosePane: (() -> Unit)?,
     onDismiss: () -> Unit,
     hazeState: HazeState? = null,
     showProgramResume: Boolean = false,
     programResume: ProgramResumeStatus? = null,
-    transportLabel: String = "",
-    rttMs: Int? = null,
-    reconnectCount: Int = 0,
-    onDiagnostics: (() -> Unit)? = null,
     paletteItems: List<CommandPaletteItem> = emptyList(),
     recentIds: List<String> = emptyList(),
     onExecuted: (String) -> Unit = {},

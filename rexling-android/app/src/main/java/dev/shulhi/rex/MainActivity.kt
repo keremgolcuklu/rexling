@@ -852,7 +852,7 @@ class MainActivity : ComponentActivity() {
     WorkspacePaletteHost(
         model=model,client=client,state=state,sheets=sheets,context=context,palette=palette,
         windows=windows,window=window,activeWindowId=activeWindowId,displayedSession=displayedSession,
-        currentSessionKey=currentSessionKey,sessionLabel=sessionLabel,chosen=chosen,liveBlock=liveBlock,
+        currentSessionKey=currentSessionKey,chosen=chosen,liveBlock=liveBlock,
         chosenBlock=chosenBlock,paneTitle=paneTitle,ready=ready,controlled=controlled,
         unfoldedFullScreen=unfoldedFullScreen,multiplePanes=multiplePanes,paneOrientation=paneOrientation,
         allowFloatingOverlay=allowFloatingOverlay,tiles=tiles,floating=floating,
