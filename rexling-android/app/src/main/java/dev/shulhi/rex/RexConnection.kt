@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -235,8 +236,9 @@ internal class RexConnection(application: Application, private val scope: Corout
     private var handle = 0L
     private var resizeJob: Job? = null
     private var lastSize = 0 to 0
-    @Volatile private var foreground = true
-    @Volatile private var closed = false
+    private val pollGate = ForegroundPollGate()
+    private val foreground: Boolean get() = pollGate.isForeground
+    private val closed: Boolean get() = pollGate.isClosed
     @Volatile var visible = true
         set(value) {if(field!=value){field=value;if(!value) {pendingTabOrder=null;pendingPaneOrder=null;cancelDisplay();resetModifiers();cancelKeyRepeats();resizeJob?.cancel()} else {activation.navigate();queueDisplay(state.value)};command("visibility","visible" to value);if(value) sendMirror()}}
     private var pollJob: Job? = null
@@ -248,8 +250,7 @@ internal class RexConnection(application: Application, private val scope: Corout
             command("activity_seen","items" to seen)
             pollJob = scope.launch(Dispatchers.IO) {
                 val decoder=TerminalUpdates()
-                while (!closed) {
-                    if (!foreground) { delay(500); continue }
+                while (pollGate.awaitForeground()) {
                     val update=NativeBridge.awaitUpdate(handle,decoder.revision,250)
                     if(update<0) break
                     if(update>decoder.revision) {
@@ -610,11 +611,11 @@ internal class RexConnection(application: Application, private val scope: Corout
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats()
         navigationRequest = NavigationRequest()
-        foreground = false; resizeJob?.cancel(); controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
+        pollGate.pause(); resizeJob?.cancel(); controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
         setState(state.value.copy(controlled = false, phase = if (state.value.connected) "paused" else state.value.phase))
         command("pause")
     }
-    fun resume() { policyInput=null;if(!foreground) {activation.resume();restoreWorkspace=true};foreground = true; command("resume") }
+    fun resume() { policyInput=null;if(!foreground) {activation.resume();restoreWorkspace=true};pollGate.resume(); command("resume") }
     fun toggleControl() { controlModifier = !controlModifier }
     fun toggleAlt() { altModifier = !altModifier }
     fun toggleCmd() { cmdModifier = !cmdModifier }
@@ -699,8 +700,48 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun close() {
         presentation.flush()
         cancelDisplay()
-        closed=true;pollJob?.cancel();resizeJob?.cancel()
+        pollGate.close();pollJob?.cancel();resizeJob?.cancel()
         if (handle != 0L) NativeBridge.destroy(handle)
         handle = 0
+    }
+}
+
+internal class ForegroundPollGate(initialForeground: Boolean = true) {
+    private val state = MutableStateFlow(if (initialForeground) STATE_FOREGROUND else STATE_BACKGROUND)
+
+    val isForeground: Boolean get() = state.value == STATE_FOREGROUND
+    val isClosed: Boolean get() = state.value == STATE_CLOSED
+
+    fun pause() {
+        while (true) {
+            val cur = state.value
+            if (cur == STATE_CLOSED || cur == STATE_BACKGROUND) return
+            if (state.compareAndSet(cur, STATE_BACKGROUND)) return
+        }
+    }
+
+    fun resume() {
+        while (true) {
+            val cur = state.value
+            if (cur == STATE_CLOSED || cur == STATE_FOREGROUND) return
+            if (state.compareAndSet(cur, STATE_FOREGROUND)) return
+        }
+    }
+
+    fun close() {
+        state.value = STATE_CLOSED
+    }
+
+    suspend fun awaitForeground(): Boolean {
+        val current = state.value
+        if (current == STATE_FOREGROUND) return true
+        if (current == STATE_CLOSED) return false
+        return state.first { it != STATE_BACKGROUND } == STATE_FOREGROUND
+    }
+
+    private companion object {
+        const val STATE_BACKGROUND = 0
+        const val STATE_FOREGROUND = 1
+        const val STATE_CLOSED = 2
     }
 }
