@@ -52,16 +52,17 @@ internal class WorkspaceSheetState(
     var diagnosticsOpen by mutableStateOf(false)
     var composerOpen by mutableStateOf(false)
     var goToDirectoryOpen by mutableStateOf(false)
+    var insertPathOpen by mutableStateOf(false)
     var dockFloatingPane by mutableStateOf<String?>(null)
 
     fun isPaneObscured(activityVisible: Boolean): Boolean =
-        homeOpen || menu || quickSwitcherOpen || goToDirectoryOpen || activityVisible || picker.isNotEmpty() ||
+        homeOpen || menu || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || activityVisible || picker.isNotEmpty() ||
             preferencesOpen || networkSettings || sshKeysSettings || servers || addServer ||
             forwards || newSession || appearance || about || neovimSettings || toolbarSettings ||
             controlSettings || alerts || fontPicker || closeTarget != null || dockFloatingPane != null
 
     fun needsWorkspaceBackdrop(hasActivePrompt: Boolean, activityVisible: Boolean): Boolean =
-        hasActivePrompt || quickSwitcherOpen || goToDirectoryOpen || customCommandsOpen || forwards || preferencesOpen ||
+        hasActivePrompt || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || customCommandsOpen || forwards || preferencesOpen ||
             servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings ||
             toolbarSettings || controlSettings || fontPicker || alerts ||
             picker == "tabs" || picker == "panes" || picker == "sessions" ||
@@ -69,7 +70,7 @@ internal class WorkspaceSheetState(
 
     fun canHandleHomeBack(activityVisible: Boolean, hasActivePrompt: Boolean): Boolean =
         !homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu &&
-            !quickSwitcherOpen && !goToDirectoryOpen && picker.isEmpty() && !preferencesOpen && !servers &&
+            !quickSwitcherOpen && !goToDirectoryOpen && !insertPathOpen && picker.isEmpty() && !preferencesOpen && !servers &&
             !activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards &&
             !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings &&
             !fontPicker && !alerts && !newSession && !addServer && closeTarget == null &&

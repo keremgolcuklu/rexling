@@ -313,6 +313,8 @@ internal fun WorkspaceSheetsHost(
                 }
                 withUploadNetwork({ PortForwards.requestStart(context, id) }, {})
             },
+            listeningPorts = state.listeningPorts,
+            onRefreshListeningPorts = client::refreshListeningPorts,
         ) { target, host, port, local ->
             withUploadNetwork({ PortForwards.start(context, target.profile, target.session, host, port, local) }, {})
         }
@@ -464,7 +466,8 @@ internal fun WorkspaceSheetsHost(
             CommandPaletteStore.saveCustom(context, updated)
         }, hazeState = workspaceHaze) { sheets.customCommandsOpen = false }
     }
-    if (sheets.goToDirectoryOpen) {
+    if (sheets.goToDirectoryOpen || sheets.insertPathOpen) {
+        val pickerMode = if (sheets.insertPathOpen) PathPickerMode.INSERT_PATH else PathPickerMode.DIRECTORY
         DisposableEffect(model) {
             model.showPaneCatalog(true)
             onDispose { model.showPaneCatalog(false) }
@@ -503,25 +506,34 @@ internal fun WorkspaceSheetsHost(
         GoToDirectorySheet(
             candidates = candidates,
             dirListing = state.dirListing,
+            mode = pickerMode,
             enabled = controlled,
             hazeState = workspaceHaze,
-            onRequestDirListing = { requestId, path, prefix ->
+            onRequestDirListing = { requestId, path, prefix, files ->
                 client.listDirectory(
                     requestId = requestId,
                     path = path,
                     prefix = prefix,
+                    files = files,
                     session = displayedSession,
                     block = chosen,
                 )
             },
             onJump = { path ->
-                val command = DirectoryJumpStore.buildCdCommand(path)
-                if (command.isNotEmpty()) {
-                    client.paste(command)
-                    client.type("\r")
-                    val updated = DirectoryJumpStore.recordRecent(recentDirectories, path)
-                    onRecentDirectoriesChange(updated)
-                    DirectoryJumpStore.saveRecent(context, updated)
+                if (pickerMode == PathPickerMode.INSERT_PATH) {
+                    val escaped = DirectoryJumpStore.shellEscapeDirectory(path)
+                    if (escaped.isNotEmpty() && escaped != "''") {
+                        client.paste("$escaped ")
+                    }
+                } else {
+                    val command = DirectoryJumpStore.buildCdCommand(path)
+                    if (command.isNotEmpty()) {
+                        client.paste(command)
+                        client.type("\r")
+                        val updated = DirectoryJumpStore.recordRecent(recentDirectories, path)
+                        onRecentDirectoriesChange(updated)
+                        DirectoryJumpStore.saveRecent(context, updated)
+                    }
                 }
             },
             onCopyPath = { path ->
@@ -535,7 +547,10 @@ internal fun WorkspaceSheetsHost(
                 onRecentDirectoriesChange(updated)
                 DirectoryJumpStore.saveRecent(context, updated)
             },
-            onClose = { sheets.goToDirectoryOpen = false },
+            onClose = {
+                sheets.goToDirectoryOpen = false
+                sheets.insertPathOpen = false
+            },
         )
     }
     sheets.paletteRename?.let { target ->

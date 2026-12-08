@@ -482,6 +482,8 @@ struct Actor {
     keymap_reply: Option<ProgramTask>,
     dir_listing: Value,
     dir_listing_reply: Option<(u64, ProgramTask)>,
+    listening_ports: serde_json::Map<String, Value>,
+    ports_replies: VecDeque<(String, ProgramTask)>,
     rex_actions: Value,
     rex_bindings: Value,
     action_replies: VecDeque<(String, ProgramTask)>,
@@ -591,6 +593,8 @@ impl Actor {
             keymap_reply: None,
             dir_listing: Value::Null,
             dir_listing_reply: None,
+            listening_ports: serde_json::Map::new(),
+            ports_replies: VecDeque::new(),
             rex_actions: json!([]),
             rex_bindings: json!([]),
             action_replies: VecDeque::new(),
@@ -686,6 +690,7 @@ impl Actor {
                 "clientActions":self.client_action_events,
                 "actionNotice":self.action_notice,
                 "dirListing":self.dir_listing,
+                "listeningPorts":self.listening_ports,
                 "search":search,
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog,"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
@@ -821,6 +826,16 @@ impl Actor {
                         }
                     }
                     self.publish();
+                },
+                result=async {match self.ports_replies.front_mut() {
+                    Some((_, reply))=>reply.await,None=>pending().await
+                }}=>{
+                    if let Some((block_id, _)) = self.ports_replies.pop_front()
+                        && let Ok(ports_val) = result
+                    {
+                        self.listening_ports.insert(block_id, ports_val);
+                        self.publish();
+                    }
                 },
                 result=async {match self.action_replies.front_mut() {
                     Some((_, reply))=>reply.await,None=>pending().await
@@ -1096,6 +1111,7 @@ impl Actor {
         self.progress_reports.clear();self.terminal_notifications.clear();self.terminal_bell=Value::Null;self.rtt_ms=None;self.activity_dirty=true;
         self.keymap_hash.clear();self.keymap_reply=None;self.rex_actions=json!([]);self.rex_bindings=json!([]);
         self.dir_listing=Value::Null;self.dir_listing_reply=None;
+        self.listening_ports.clear();self.ports_replies.clear();
         self.action_replies.clear();self.client_reply_tasks.clear();self.pending_prompts.clear();
         self.client_action_events.clear();self.action_notice=Value::Null;
         self.commands.clear();self.input_acks.clear();
@@ -1575,6 +1591,13 @@ impl Actor {
                         if crate::progress::update(&mut self.progress_reports,sid,id,&block["payload"]) {self.activity_dirty=true;self.publish();}
                         return Ok(());
                     }
+                    if name=="ports_changed" {
+                        if sid == self.selected_session && !id.is_empty() {
+                            self.listening_ports.insert(id.to_owned(), block["payload"].clone());
+                            self.publish();
+                        }
+                        return Ok(());
+                    }
                     if name=="bell" {
                         self.bell_serial += 1;
                         self.terminal_bell = json!({
@@ -1856,6 +1879,9 @@ impl Actor {
                 if !prefix.is_empty() {
                     args["prefix"] = json!(prefix);
                 }
+                if value["files"] == true {
+                    args["files"] = json!(true);
+                }
                 if let Some(control) = self.control.as_mut()
                     && let Ok(reply) = control
                         .start_call(
@@ -1869,6 +1895,39 @@ impl Actor {
                     self.dir_listing = json!({"requestId": request_id, "status": "unavailable", "entries": []});
                     self.dir_listing_reply = None;
                     self.publish();
+                }
+            }
+            "refresh_ports" => {
+                self.ports_replies.clear();
+                let session_id = self.selected_session.clone();
+                if session_id.is_empty() {
+                    if !self.listening_ports.is_empty() {
+                        self.listening_ports.clear();
+                        self.publish();
+                    }
+                    return Ok(());
+                }
+                let block_ids: Vec<String> = self.windows.as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|w| w["blocks"].as_array().into_iter().flatten())
+                    .filter_map(|b| b["id"].as_str().map(str::to_owned))
+                    .take(16)
+                    .collect();
+                let keep: std::collections::HashSet<&str> = block_ids.iter().map(String::as_str).collect();
+                self.listening_ports.retain(|k, _| keep.contains(k.as_str()));
+                if let Some(control) = self.control.as_mut() {
+                    for block_id in block_ids {
+                        if let Ok(reply) = control
+                            .start_call(
+                                "com.superlogical.terminal.ports",
+                                json!({"session_id": session_id, "block_id": block_id, "args": {}}),
+                            )
+                            .await
+                        {
+                            self.ports_replies.push_back((block_id, Box::pin(reply.receive()) as ProgramTask));
+                        }
+                    }
                 }
             }
             "program_resume" => {

@@ -36,11 +36,14 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import org.json.JSONArray
 
+internal enum class PathPickerMode { DIRECTORY, INSERT_PATH }
+
 internal data class DirectoryCandidate(
     val path: String,
     val label: String,
     val isCurrent: Boolean = false,
     val isRecent: Boolean = false,
+    val isFile: Boolean = false,
 )
 
 internal object DirectoryJumpStore {
@@ -211,14 +214,16 @@ internal object DirectoryJumpStore {
 internal fun GoToDirectorySheet(
     candidates: List<DirectoryCandidate>,
     dirListing: DirListing? = null,
+    mode: PathPickerMode = PathPickerMode.DIRECTORY,
     enabled: Boolean,
     hazeState: HazeState? = null,
-    onRequestDirListing: (requestId: Long, path: String, prefix: String) -> Unit = { _, _, _ -> },
+    onRequestDirListing: (requestId: Long, path: String, prefix: String, files: Boolean) -> Unit = { _, _, _, _ -> },
     onJump: (String) -> Unit,
     onCopyPath: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClose: () -> Unit,
 ) {
+    val insertMode = mode == PathPickerMode.INSERT_PATH
     var query by remember { mutableStateOf("") }
     var nextRequestId by remember { mutableStateOf(1L) }
     var activeRequestId by remember { mutableStateOf(0L) }
@@ -230,7 +235,7 @@ internal fun GoToDirectorySheet(
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, insertMode) {
         val (dirPath, prefix) = DirectoryJumpStore.splitQueryForListDir(query)
         if (query.isNotEmpty() && !query.endsWith("/")) {
             kotlinx.coroutines.delay(120)
@@ -238,7 +243,7 @@ internal fun GoToDirectorySheet(
         val reqId = nextRequestId
         nextRequestId += 1
         activeRequestId = reqId
-        onRequestDirListing(reqId, dirPath, prefix)
+        onRequestDirListing(reqId, dirPath, prefix, insertMode)
     }
 
     val remoteCandidates = remember(dirListing, activeRequestId, filtered, query) {
@@ -250,13 +255,19 @@ internal fun GoToDirectorySheet(
         listing.entries
             .asSequence()
             .filter { showHidden || !it.name.startsWith(".") }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(compareBy<DirListingEntry> { it.isFile }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             .mapNotNull { entry ->
                 val path = DirectoryJumpStore.formatDisplayPath(listing.path, entry.name, listing.home)
                 if (path.isEmpty() || path in existing) null
                 else DirectoryCandidate(
                     path = path,
-                    label = if (entry.symlink) "Symlink" else "Folder",
+                    label = when {
+                        entry.isFile && entry.symlink -> "File · Symlink"
+                        entry.isFile -> "File"
+                        entry.symlink -> "Symlink"
+                        else -> "Folder"
+                    },
+                    isFile = entry.isFile,
                 )
             }
             .toList()
@@ -266,11 +277,11 @@ internal fun GoToDirectorySheet(
         remoteCandidates.none { it.path == trimmedQuery }
 
     SettingsDrawer(
-        title = "Go to Directory",
-        closeDescription = "Close Go to Directory",
+        title = if (insertMode) "Insert Path" else "Go to Directory",
+        closeDescription = if (insertMode) "Close Insert Path" else "Close Go to Directory",
         onClose = onClose,
         hazeState = hazeState,
-        subtitle = "Tap to cd, chevron to browse subfolders, or copy path",
+        subtitle = if (insertMode) "Tap to insert escaped path, chevron to browse folders" else "Tap to cd, chevron to browse subfolders, or copy path",
     ) {
         val colors = MaterialTheme.colorScheme
         Column(
@@ -280,7 +291,7 @@ internal fun GoToDirectorySheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filter or browse path (e.g. ~/Desktop)") },
+                placeholder = { Text(if (insertMode) "Browse files or folders (e.g. ~/Desktop/)" else "Filter or browse path (e.g. ~/Desktop)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
@@ -307,7 +318,8 @@ internal fun GoToDirectorySheet(
                 item(key = "direct:$trimmedQuery") {
                     DirectoryJumpRow(
                         path = trimmedQuery,
-                        subtitle = "Run ${DirectoryJumpStore.buildCdCommand(trimmedQuery)}",
+                        subtitle = if (insertMode) "Insert ${DirectoryJumpStore.shellEscapeDirectory(trimmedQuery)}" else "Run ${DirectoryJumpStore.buildCdCommand(trimmedQuery)}",
+                        isFile = false,
                         enabled = enabled,
                         removable = false,
                         onJump = {
@@ -327,15 +339,16 @@ internal fun GoToDirectorySheet(
                     DirectoryJumpRow(
                         path = item.path,
                         subtitle = item.label,
+                        isFile = item.isFile,
                         enabled = enabled,
                         removable = false,
                         onJump = {
                             onJump(item.path)
                             onClose()
                         },
-                        onBrowse = {
+                        onBrowse = if (item.isFile) null else ({
                             query = if (item.path.endsWith("/")) item.path else "${item.path}/"
-                        },
+                        }),
                         onCopy = { onCopyPath(item.path) },
                         onRemove = null,
                     )
@@ -344,7 +357,7 @@ internal fun GoToDirectorySheet(
             if (filtered.isEmpty() && remoteCandidates.isEmpty() && !showDirectJump) {
                 item(key = "empty") {
                     Text(
-                        "No known directories yet. Type a path above to jump.",
+                        if (insertMode) "No matching files or folders. Type a path above." else "No known directories yet. Type a path above to jump.",
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
                         style = SettingsType.detail,
                         color = colors.onSurfaceVariant,
@@ -359,6 +372,7 @@ internal fun GoToDirectorySheet(
                     DirectoryJumpRow(
                         path = item.path,
                         subtitle = subtitle,
+                        isFile = item.isFile,
                         enabled = enabled,
                         removable = item.isRecent,
                         onJump = {
@@ -381,10 +395,11 @@ internal fun GoToDirectorySheet(
 private fun DirectoryJumpRow(
     path: String,
     subtitle: String,
+    isFile: Boolean,
     enabled: Boolean,
     removable: Boolean,
     onJump: () -> Unit,
-    onBrowse: () -> Unit,
+    onBrowse: (() -> Unit)?,
     onCopy: () -> Unit,
     onRemove: (() -> Unit)?,
 ) {
@@ -398,7 +413,7 @@ private fun DirectoryJumpRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ChromeSymbol(ChromeIcon.FOLDER, color = colors.onSurfaceVariant)
+        ChromeSymbol(if (isFile) ChromeIcon.FILE else ChromeIcon.FOLDER, color = colors.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 path,
@@ -417,7 +432,9 @@ private fun DirectoryJumpRow(
                 )
             }
         }
-        ChromeButton(ChromeIcon.RIGHT, "Browse inside $path", onClick = onBrowse)
+        if (onBrowse != null) {
+            ChromeButton(ChromeIcon.RIGHT, "Browse inside $path", onClick = onBrowse)
+        }
         ChromeButton(ChromeIcon.COPY, "Copy path $path", onClick = onCopy)
         if (removable && onRemove != null) {
             ChromeButton(ChromeIcon.CLOSE, "Forget recent directory $path", onClick = onRemove)

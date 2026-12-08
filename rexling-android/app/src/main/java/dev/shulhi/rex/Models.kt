@@ -277,7 +277,7 @@ data class TerminalBellEvent(val serial: Long, val session: String, val block: S
     }
 }
 
-data class DirListingEntry(val name: String, val symlink: Boolean = false)
+data class DirListingEntry(val name: String, val symlink: Boolean = false, val isFile: Boolean = false)
 
 data class DirListing(
     val requestId: Long,
@@ -293,7 +293,11 @@ data class DirListing(
             if (status.isEmpty()) return null
             val entries = o.optJSONArray("entries").objects { it as? JSONObject }.mapNotNull { item ->
                 val name = item?.optString("name")?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.orEmpty()
-                if (name.isEmpty()) null else DirListingEntry(name = name, symlink = item?.optBoolean("symlink") == true)
+                if (name.isEmpty()) null else DirListingEntry(
+                    name = name,
+                    symlink = item?.optBoolean("symlink") == true,
+                    isFile = item?.optBoolean("file") == true,
+                )
             }
             return DirListing(
                 requestId = o.optLong("requestId", 0L),
@@ -302,6 +306,65 @@ data class DirListing(
                 status = status,
                 entries = entries,
             )
+        }
+    }
+}
+
+data class ListeningPort(
+    val blockId: String,
+    val port: Int,
+    val address: String,
+    val protocol: String,
+    val pid: Int?,
+    val processLabel: String,
+) {
+    val dialHost: String get() = when (address) {
+        "", "0.0.0.0", "::", "[::]" -> "127.0.0.1"
+        else -> address
+    }
+
+    companion object {
+        private fun cleanText(raw: String, max: Int = 128): String =
+            raw.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.trim().take(max)
+
+        private fun processDisplayLabel(proc: JSONObject?): String {
+            if (proc == null) return ""
+            val script = cleanText(proc.optString("script"), 256)
+            if (script.isNotEmpty()) return script.substringAfterLast('/').ifBlank { script }
+            val argv0 = cleanText(proc.optString("argv0"), 128)
+            if (argv0.isNotEmpty()) return argv0.substringAfterLast('/').removePrefix("-").ifBlank { argv0 }
+            return cleanText(proc.optString("name"), 64)
+        }
+
+        fun parseMap(root: JSONObject?): List<ListeningPort> {
+            if (root == null) return emptyList()
+            val out = mutableListOf<ListeningPort>()
+            for (blockId in root.keys()) {
+                val payload = root.optJSONObject(blockId) ?: continue
+                val processesByPid = mutableMapOf<Int, String>()
+                payload.optJSONArray("processes").objects { it as? JSONObject }.forEach { proc ->
+                    if (proc != null && proc.has("pid")) {
+                        processesByPid[proc.optInt("pid")] = processDisplayLabel(proc)
+                    }
+                }
+                payload.optJSONArray("ports").objects { it as? JSONObject }.forEach { entry ->
+                    if (entry == null) return@forEach
+                    val protocol = cleanText(entry.optString("protocol"), 16).lowercase()
+                    if (protocol != "tcp") return@forEach
+                    val port = entry.optInt("port", 0)
+                    if (port !in 1..65535) return@forEach
+                    val address = cleanText(entry.optString("address"), 64)
+                    val pid = if (entry.has("pid") && !entry.isNull("pid")) entry.optInt("pid") else null
+                    val label = pid?.let { processesByPid[it] }.orEmpty()
+                    out.add(ListeningPort(blockId, port, address, protocol, pid, label))
+                }
+            }
+            return out.sortedWith(
+                compareBy<ListeningPort> { it.port }
+                    .thenBy { if (it.dialHost == "127.0.0.1") 0 else 1 }
+                    .thenBy { it.address }
+                    .thenBy { it.blockId },
+            ).distinctBy { it.port }
         }
     }
 }
@@ -333,6 +396,7 @@ data class AppState(
     val clientActions: List<RexClientActionEvent> = emptyList(),
     val actionNotice: RexActionNotice?=null,
     val dirListing: DirListing?=null,
+    val listeningPorts: List<ListeningPort> = emptyList(),
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
@@ -386,6 +450,7 @@ data class AppState(
                 clientActions=root.optJSONArray("clientActions").objects {RexClientActionEvent.parse(it as? JSONObject)}.filterNotNull(),
                 actionNotice=RexActionNotice.parse(root.optJSONObject("actionNotice")),
                 dirListing=DirListing.parse(root.optJSONObject("dirListing")),
+                listeningPorts=ListeningPort.parseMap(root.optJSONObject("listeningPorts")),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))
                 },

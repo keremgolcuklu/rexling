@@ -30,11 +30,14 @@ import dev.chrisbanes.haze.HazeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun PortForwardSheet(servers: List<ForwardServer>,selectedServer: String,hazeState: HazeState?,onClose: ()->Unit,onStart: ((String)->Unit)?=null,
+    listeningPorts: List<ListeningPort> = emptyList(),onRefreshListeningPorts: (()->Unit)?=null,
     onAdd: (ForwardServer,String,Int,Int)->Unit) {
     val context=LocalContext.current
     var editing by remember {mutableStateOf(false)}
     val listState=rememberLazyListState()
+    val activeForwardServer=servers.firstOrNull {it.profile.id==selectedServer && it.connected && it.session.isNotBlank()}
     val canAdd=servers.any {it.connected && it.session.isNotBlank()} && PortForwards.items.size<64
+    LaunchedEffect(selectedServer) {onRefreshListeningPorts?.invoke()}
     // Built outside the sheet on purpose: the frost redraws when its host window draws, and inside the
     // sheet that host is the sheet's own window, which then redraws itself every frame while open.
     val frost=Modifier.drawerFrost(hazeState,BottomSheetDefaults.ExpandedShape)
@@ -43,6 +46,9 @@ import dev.chrisbanes.haze.HazeState
             DrawerHandle(dismiss)
             Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("Port forwarding",Modifier.weight(1f),style=SettingsType.row,fontWeight=FontWeight.Bold)
+                if(onRefreshListeningPorts!=null) {
+                    ChromeButton(ChromeIcon.REFRESH,"Refresh listening ports",enabled=activeForwardServer!=null) {onRefreshListeningPorts()}
+                }
                 ChromeButton(ChromeIcon.ADD,"Add port forward",enabled=canAdd) {editing=true}
                 ChromeButton(ChromeIcon.CLOSE,"Close port forwarding",onClick=dismiss)
             }
@@ -51,11 +57,55 @@ import dev.chrisbanes.haze.HazeState
                 Text(notice,Modifier.padding(horizontal=16.dp,vertical=8.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
                 TextButton(onClick={PortForwards.notice=null}) {Text("Dismiss")}
             }
-            if(PortForwards.items.isEmpty()) {
+            if(PortForwards.items.isEmpty() && listeningPorts.isEmpty()) {
                 Text("Tap a localhost link in a terminal, or add a forward.",Modifier.padding(16.dp),style=SettingsType.detail)
                 TextButton(onClick={editing=true},enabled=canAdd,modifier=Modifier.padding(horizontal=8.dp)) {Text("Add port forward")}
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),state=listState,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=8.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                if(listeningPorts.isNotEmpty() && activeForwardServer!=null) {
+                    item(key="listening:header") {
+                        Row(Modifier.fillMaxWidth().padding(top=4.dp,bottom=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape))
+                            Text("Listening in this session",style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(listeningPorts,key={"listen:${it.blockId}:${it.port}:${it.address}"}) {lp->
+                        val existing=PortForwards.items.firstOrNull {
+                            it.serverId==activeForwardServer.profile.id && it.port==lp.port && it.running
+                        }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.35f),RoundedCornerShape(12.dp))
+                                .padding(start=12.dp,end=6.dp,top=6.dp,bottom=6.dp),
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(":${lp.port}",style=SettingsType.row.copy(fontFamily=MonoUi,fontWeight=FontWeight.SemiBold),color=MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                                Text(lp.processLabel.ifBlank {"TCP listener"},style=SettingsType.row,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                if(lp.address.isNotBlank()) {
+                                    Text(lp.address,style=SettingsType.detail.copy(fontFamily=MonoUi),color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                }
+                            }
+                            if(existing!=null && existing.phase=="active" && existing.address.isNotBlank()) {
+                                TextButton(onClick={PortForwards.openBrowser(context,existing.url)},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)) {
+                                    Text("Open",style=SettingsType.detail)
+                                }
+                            } else if(existing!=null) {
+                                Text(existing.phase,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(horizontal=8.dp))
+                            } else {
+                                FilledTonalButton(
+                                    onClick={onAdd(activeForwardServer,lp.dialHost,lp.port,lp.port)},
+                                    enabled=PortForwards.items.size<64,
+                                    contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp),
+                                    modifier=Modifier.height(34.dp),
+                                ) {
+                                    Text("Forward",style=SettingsType.detail)
+                                }
+                            }
+                        }
+                    }
+                }
                 PortForwards.items.groupBy {it.serverId.ifBlank {it.endpoint}}.forEach {(serverId,entries)->
                     item(key="server:$serverId") {
                         val profile=servers.firstOrNull {it.profile.id==serverId}?.profile

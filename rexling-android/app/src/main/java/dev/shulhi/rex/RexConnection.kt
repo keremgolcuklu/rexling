@@ -675,9 +675,10 @@ internal class RexConnection(application: Application, private val scope: Corout
         command("prompt_reply","call_id" to callId,"result" to JSONObject().put("cancelled",true))
     }
     fun refreshKeymap() {command("refresh_keymap")}
-    fun listDirectory(requestId: Long,path: String,prefix: String="",limit: Int=100,session: String="",block: String="") {
-        command("list_dir","requestId" to requestId,"path" to path,"prefix" to prefix,"limit" to limit,"session" to session,"block" to block)
+    fun listDirectory(requestId: Long,path: String,prefix: String="",limit: Int=100,files: Boolean=false,session: String="",block: String="") {
+        command("list_dir","requestId" to requestId,"path" to path,"prefix" to prefix,"limit" to limit,"files" to files,"session" to session,"block" to block)
     }
+    fun refreshListeningPorts() {command("refresh_ports")}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     internal fun scrollMirror(session: String,window: String,block: String,lines: Int,bottom: Boolean=false) {
         val current=mirrorScrollTarget(session,window,block) ?: return

@@ -307,6 +307,7 @@ private fun buildWorkspacePaletteItems(
 
     add(CommandPaletteItem("pane:overview", "Tab overview", "Visual preview grid of open tabs", CommandCategory.PANES, ChromeIcon.SPLIT, listOf("grid", "preview", "tabs", "windows"), shortcut = "Ctrl+Shift+O", enabled = windows.isNotEmpty()) { sheets.tabOverview = true })
     add(CommandPaletteItem("pane:go-directory", "Go to Directory…", state.directories[chosen].orEmpty(), CommandCategory.PANES, ChromeIcon.FOLDER, listOf("cd", "folder", "path", "directory", "navigate", "open"), enabled = state.connected || client.hasScreen) { sheets.goToDirectoryOpen = true })
+    add(CommandPaletteItem("pane:insert-path", "Insert Path…", "Browse remote files and folders to paste path", CommandCategory.PANES, ChromeIcon.FILE, listOf("insert", "path", "file", "folder", "paste", "browse", "autocomplete"), enabled = state.connected || client.hasScreen) { sheets.insertPathOpen = true })
     if (chosen.isNotBlank()) {
         add(CommandPaletteItem("pane:copy-id", "Copy block ID", chosen, CommandCategory.PANES, ChromeIcon.COPY, listOf("pane", "block", "id", "identifier", "clipboard", "agent", "capture")) {
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
