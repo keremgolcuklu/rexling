@@ -16,9 +16,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 internal fun connectionMessage(phase: String,network: Boolean?): String? = when {
+    network==false && phase!="disconnected"->"No internet connection · Waiting for network"
     phase !in listOf("connecting","reconnecting","error")->null
-    network==false->"Waiting for network · input paused"
     phase=="connecting"->"Connecting…"
+    phase=="error"->"Connection failed"
     else->"Reconnecting · input paused"
 }
 @Composable internal fun ConnectionNotice(phase: String,network: Boolean?,onRetry: ()->Unit,modifier: Modifier=Modifier) {
@@ -29,7 +30,7 @@ internal fun connectionMessage(phase: String,network: Boolean?): String? = when 
                 CircularProgressIndicator(Modifier.size(12.dp),strokeWidth=1.5.dp)
             }
             Text(message,Modifier.weight(1f),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick=onRetry,enabled=network!=false,contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {Text("Retry now",fontSize=11.sp)}
+            TextButton(onClick=onRetry,enabled=phase!="connecting",contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {Text("Retry",fontSize=11.sp)}
         }
     }
 }

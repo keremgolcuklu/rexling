@@ -22,6 +22,7 @@ class NetworkRouteTrackerTest {
         val next=tracker.update(NetworkRoute("wifi",1,true))!!
         assertTrue(next.retry);assertFalse(next.reroute)
         assertNull(connectionMessage("connected",true))
+        assertTrue(connectionMessage("connected",false)!!.contains("No internet connection"))
         assertTrue(connectionMessage("reconnecting",false)!!.contains("Waiting for network"))
         assertTrue(connectionMessage("reconnecting",true)!!.contains("input paused"))
     }

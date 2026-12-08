@@ -17,6 +17,22 @@ use std::{
 use tokio::sync::mpsc;
 use crate::input_queue::{Commands,Target,is_input};
 
+const INITIAL_BACKOFF_MS: u64 = 250;
+const MAX_BACKOFF_MS: u64 = 15_000;
+const HEARTBEAT_INTERVAL_SECS: u64 = 20;
+const LIVENESS_TIMEOUT_SECS: u64 = 6;
+
+fn jittered_backoff_ms(base_ms: u64, seed: u64) -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    // Deterministic +/-15% jitter in [-15, +15] percent.
+    let bucket = ((nanos ^ seed.wrapping_mul(0x9E3779B97F4A7C15)) % 31) as i64 - 15;
+    let delta = (base_ms as i64 * bucket) / 100;
+    (base_ms as i64 + delta).clamp(100, MAX_BACKOFF_MS as i64) as u64
+}
+
 fn rexling_client_actions() -> Value {
     json!([
         {"name": "pane.split_right", "kind": "client", "title": "Split Pane Right", "category": "Pane"},
@@ -462,6 +478,8 @@ struct Actor {
     identity: String,
     server_version: String,
     server_version_reply: Option<ProgramTask>,
+    liveness_reply: Option<(tokio::time::Instant, ProgramTask)>,
+    liveness_deadline: Option<tokio::time::Instant>,
     error: String,
     notice: String,
     supports_undo_close: bool,
@@ -576,6 +594,8 @@ impl Actor {
             identity: String::new(),
             server_version: String::new(),
             server_version_reply: None,
+            liveness_reply: None,
+            liveness_deadline: None,
             error: String::new(),
             notice: String::new(),
             supports_undo_close: false,
@@ -624,7 +644,7 @@ impl Actor {
             creating: false,
             paused: false,
             retry: None,
-            backoff: 1,
+            backoff: INITIAL_BACKOFF_MS,
             dirty: false,
             preview_task: None,
             summary_task: None,
@@ -728,7 +748,7 @@ impl Actor {
         let mut render_at=tokio::time::Instant::now();
         let mut maintenance_at=render_at;
         let mut animation_at:Option<tokio::time::Instant>=None;
-        let mut heartbeat = tokio::time::interval(Duration::from_secs(120));
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         heartbeat.tick().await;
         loop {
@@ -752,7 +772,29 @@ impl Actor {
             let mirror_due = self.mirror.due().filter(|_| self.visible);
             let mirror_retry = self.mirror.retry_due().filter(|_| self.visible && active && self.control.is_some());
             let undo_expires = self.undo_close.as_ref().map(|close| close.expires);
+            let liveness_due = self.liveness_deadline.filter(|_| active && self.visible && self.control.is_some());
             tokio::select! {
+                _ = async { if let Some(deadline) = liveness_due { tokio::time::sleep_until(deadline).await; } else { pending::<()>().await; } } => {
+                    self.liveness_reply = None;
+                    self.liveness_deadline = None;
+                    self.recover(anyhow::anyhow!("Connection timed out"));
+                },
+                result = async { match &mut self.liveness_reply { Some((_, reply)) => reply.await, None => pending().await } } => {
+                    let started = self.liveness_reply.take().map(|(t, _)| t);
+                    self.liveness_deadline = None;
+                    match result {
+                        Ok(_) => {
+                            if let Some(t) = started {
+                                let ms = t.elapsed().as_millis().min(60_000) as u32;
+                                if self.rtt_ms != Some(ms) {
+                                    self.rtt_ms = Some(ms);
+                                    self.publish();
+                                }
+                            }
+                        }
+                        Err(e) => self.recover(e),
+                    }
+                },
                 _ = async { if let Some(expires) = undo_expires { tokio::time::sleep_until(expires).await; } else { pending::<()>().await; } } => {
                     self.undo_close = None;
                     self.publish();
@@ -764,6 +806,8 @@ impl Actor {
                         self.visible=!self.monitoring && value["visible"].as_bool().unwrap_or(true);
                         if self.visible {self.dirty=true;render_at=tokio::time::Instant::now();}
                         else {
+                            self.liveness_reply = None;
+                            self.liveness_deadline = None;
                             self.commands.clear();
                             if let Err(error)=self.release_session_panes().await {self.recover(error);}self.publish();
                         }
@@ -1077,7 +1121,15 @@ impl Actor {
                 },
                 _=async {if active {heartbeat.tick().await;}else{pending::<()>().await;}}=>{
                     let result=async {
-                        if let Some(c)=&mut self.control{c.ping().await?;}
+                        if let Some(c)=&mut self.control{
+                            c.ping().await?;
+                            if self.visible && self.liveness_reply.is_none() {
+                                let reply = c.start_call("server.version", json!({})).await?;
+                                let now = tokio::time::Instant::now();
+                                self.liveness_reply = Some((now, Box::pin(reply.receive()) as ProgramTask));
+                                self.liveness_deadline = Some(now + Duration::from_secs(LIVENESS_TIMEOUT_SECS));
+                            }
+                        }
                         if let Some(d)=&mut self.data{d.ping().await?;}
                         Ok::<(),anyhow::Error>(())
                     }.await;
@@ -1096,6 +1148,8 @@ impl Actor {
         self.program_resume = None;
         self.server_version.clear();
         self.server_version_reply = None;
+        self.liveness_reply = None;
+        self.liveness_deadline = None;
         self.undo_close = None;
         let _ = tokio::time::timeout(Duration::from_secs(2), self.release_session_panes()).await;
         self.close_retained_floating().await;
@@ -1135,6 +1189,8 @@ impl Actor {
         self.program_resume = None;
         self.server_version.clear();
         self.server_version_reply = None;
+        self.liveness_reply = None;
+        self.liveness_deadline = None;
         self.undo_close = None;
         self.owned_blocks.clear();
         self.retained_floating=None;
@@ -1170,8 +1226,9 @@ impl Actor {
         self.error = error.to_string();
         if self.endpoint.is_some() && !self.paused {
             self.phase = "reconnecting".into();
-            self.retry = self.network_online.then(||tokio::time::Instant::now() + Duration::from_secs(self.backoff));
-            self.backoff = (self.backoff * 2).min(15);
+            let delay_ms = jittered_backoff_ms(self.backoff, self.reconnect_count as u64);
+            self.retry = self.network_online.then(||tokio::time::Instant::now() + Duration::from_millis(delay_ms));
+            self.backoff = (self.backoff * 2).min(MAX_BACKOFF_MS);
         }
         self.publish();
     }
@@ -1261,7 +1318,7 @@ impl Actor {
         self.awaiting_pane_selection = false;
         self.activity_full=true;self.activity_refresh=tokio::time::Instant::now();
         self.error.clear();
-        self.backoff = 1;
+        self.backoff = INITIAL_BACKOFF_MS;
         if !self.selected_session.is_empty() {
             let session = self.selected_session.clone();
             let attached = match self.control.as_mut().unwrap().attach(&session).await {
@@ -2078,7 +2135,7 @@ impl Actor {
                 // Actual I/O failure still goes through recover(); availability then
                 // controls when a replacement handshake can start.
                 if network && self.phase=="connected" {return Ok(());}
-                self.lose_connections();self.backoff=1;self.phase="reconnecting".into();
+                self.lose_connections();self.backoff=INITIAL_BACKOFF_MS;self.phase="reconnecting".into();
                 self.retry=self.network_online.then(tokio::time::Instant::now);self.error.clear();
                 self.notice=if self.network_online {"Reconnecting; input is paused"} else {"Waiting for network; input is paused"}.into();
                 self.publish();
