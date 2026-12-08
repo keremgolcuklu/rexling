@@ -13,9 +13,11 @@ internal data class ImageTarget(val server: String,val endpoint: String,val sess
     val navigation: Long,val serverSwitch: Long,val program: ProgramKind,val label: String)
 internal enum class ImagePhase { PREPARING, UPLOADING, FINISHING, SUCCESS, FAILED }
 internal data class ImageUploadStatus(val target: ImageTarget,val phase: ImagePhase,
-    val progress: Float=0f,val error: String="",val retrySafe: Boolean=true)
+    val progress: Float=0f,val error: String="",val retrySafe: Boolean=true,
+    val batchIndex: Int=1,val batchTotal: Int=1)
 internal data class StagedImage(val file: File,val name: String)
 internal const val MAX_IMAGE_BYTES=100L*1024*1024
+internal const val MAX_BATCH_PHOTOS=10
 internal val imageMimeTypes=arrayOf("image/png","image/jpeg","image/webp","image/gif")
 
 internal fun imageExtension(header: ByteArray): String? = when {
@@ -46,14 +48,32 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     private var operation=0L
     private val directory=File(context.cacheDir,"image-uploads")
     private var preparing: File?=null
+    private val pendingBatch=ArrayDeque<Uri>()
+
     fun start(uri: Uri,target: ImageTarget,onCopied: ()->Unit={}): Boolean {
+        return startInternal(uri,target,batchIndex=1,batchTotal=1,onCopied=onCopied)
+    }
+
+    fun startBatch(uris: List<Uri>,target: ImageTarget): Boolean {
+        if(state?.phase==ImagePhase.SUCCESS) clear()
+        if(state!=null) {notice="Finish or cancel the current upload first.";return false}
+        val valid=uris.filter {it.scheme=="content"}.take(MAX_BATCH_PHOTOS)
+        if(valid.isEmpty()) {notice="Choose a file from your clipboard or file picker";return false}
+        pendingBatch.clear()
+        if(valid.size>1) {
+            for(i in 1 until valid.size) pendingBatch.addLast(valid[i])
+        }
+        return startInternal(valid.first(),target,batchIndex=1,batchTotal=valid.size)
+    }
+
+    private fun startInternal(uri: Uri,target: ImageTarget,batchIndex: Int,batchTotal: Int,onCopied: ()->Unit={}): Boolean {
         if(state?.phase==ImagePhase.SUCCESS) clear()
         if(state!=null) {onCopied();notice="Finish or cancel the current upload first.";return false}
         if(uri.scheme!="content") {onCopied();notice="Choose a file from your clipboard or file picker";return false}
         val released=java.util.concurrent.atomic.AtomicBoolean(false)
         val release={if(released.compareAndSet(false,true)) onCopied()}
         val file=File(directory,UUID.randomUUID().toString());preparing=file
-        state=ImageUploadStatus(target,ImagePhase.PREPARING)
+        state=ImageUploadStatus(target,ImagePhase.PREPARING,batchIndex=batchIndex,batchTotal=batchTotal)
         val id=++operation
         job=scope.launch {
             try {
@@ -96,6 +116,18 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         if(id!=operation) return
         when(result.phase) {
             "done"->{
+                val nextUri=pendingBatch.removeFirstOrNull()
+                if(nextUri!=null) {
+                    val finishedFile=staged?.file
+                    staged=null
+                    if(finishedFile!=null) scope.launch(Dispatchers.IO+NonCancellable) {finishedFile.delete()}
+                    val nextFile=File(directory,UUID.randomUUID().toString());preparing=nextFile
+                    state=current.copy(phase=ImagePhase.PREPARING,progress=0f,error="",batchIndex=current.batchIndex+1)
+                    staged=withContext(Dispatchers.IO) {stage(nextUri,nextFile,{})}
+                    preparing=null
+                    if(id==operation) upload(id)
+                    return
+                }
                 state=state?.copy(phase=ImagePhase.SUCCESS,progress=1f)
                 delay(750)
                 if(id==operation) {job=null;clear()}
@@ -120,6 +152,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     }
     private fun clear() {
         operation++;job?.cancel();job=null
+        pendingBatch.clear()
         val files=listOfNotNull(preparing,staged?.file).distinct()
         preparing=null;staged=null;state=null
         if(files.isNotEmpty()) scope.launch(Dispatchers.IO+NonCancellable) {files.forEach {it.delete()}}

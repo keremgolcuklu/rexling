@@ -114,6 +114,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if(profile==null) {onCopied();images.notice="The original Rex server is no longer available.";return false}
         return images.start(uri,target,onCopied)
     }
+    internal fun attachImages(uris: List<android.net.Uri>,target: ImageTarget?): Boolean {
+        if(uris.isEmpty()) return false
+        if(target==null) {images.notice="Take control of a pane before attaching a file.";return false}
+        val profile=servers.firstOrNull {it.id==target.server && it.endpoint==target.endpoint}
+        if(profile==null) {images.notice="The original Rex server is no longer available.";return false}
+        return images.startBatch(uris,target)
+    }
     internal var experimentalCodexAttention by mutableStateOf(preferences.getBoolean(CodexAttentionPolicy.ENABLED,false))
         private set
     internal fun changeCodexAttention(enabled: Boolean) {

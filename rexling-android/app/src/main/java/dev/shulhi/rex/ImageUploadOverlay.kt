@@ -45,11 +45,11 @@ internal val UploadPillText=SettingsType.row.copy(fontSize=12.sp,lineHeight=18.s
                 if(failed) ChromeSymbol(ChromeIcon.IMAGE,Modifier.size(14.dp),Color(0xffb3261e))
                 else UploadRing(status.progress,indeterminate=!uploading && !success,color=accent,success=success)
                 AnimatedContent(when(status.phase) {
-                    ImagePhase.PREPARING->"Preparing file"
-                    ImagePhase.UPLOADING->"Uploading file"
-                    ImagePhase.FINISHING->"Finishing upload"
-                    ImagePhase.SUCCESS->"File uploaded"
-                    ImagePhase.FAILED->"Upload failed"
+                    ImagePhase.PREPARING->if(status.batchTotal>1) "Preparing ${status.batchIndex}/${status.batchTotal}" else "Preparing file"
+                    ImagePhase.UPLOADING->if(status.batchTotal>1) "Uploading ${status.batchIndex}/${status.batchTotal}" else "Uploading file"
+                    ImagePhase.FINISHING->if(status.batchTotal>1) "Finishing ${status.batchIndex}/${status.batchTotal}" else "Finishing upload"
+                    ImagePhase.SUCCESS->if(status.batchTotal>1) "${status.batchTotal} files uploaded" else "File uploaded"
+                    ImagePhase.FAILED->if(status.batchTotal>1) "Upload ${status.batchIndex}/${status.batchTotal} failed" else "Upload failed"
                 },Modifier.weight(1f,fill=failed),transitionSpec={uploadTextTransition()},label="Upload label") {label->
                     val softness by transition.animateFloat(transitionSpec={tween(200)},label="Upload label softness") {
                         if(it==EnterExitState.Visible) 0f else 2.5f

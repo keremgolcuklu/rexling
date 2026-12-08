@@ -194,9 +194,9 @@ class MainActivity : ComponentActivity() {
     fun pasteClipboard(): Boolean = runCatching {
         pasteTerminalClipboard(context,{uri->imageCommit(uri,{})},client::paste)
     }.getOrElse {model.images.notice="Could not read the clipboard file. Try Attach file instead.";false}
-    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {uri->
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_BATCH_PHOTOS)) {uris->
         val target=model.pendingImageTarget;model.pendingImageTarget=null
-        if(uri!=null) withUploadNetwork({model.attachImage(uri,target)})
+        if(uris.isNotEmpty()) withUploadNetwork({model.attachImages(uris,target)})
     }
     fun chooseImage() {
         val target=model.imageTarget()
@@ -205,9 +205,9 @@ class MainActivity : ComponentActivity() {
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     // Rex accepts any file type, so the document picker allows everything.
-    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {uri->
+    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {uris->
         val target=model.pendingImageTarget;model.pendingImageTarget=null
-        if(uri!=null) withUploadNetwork({model.attachImage(uri,target)})
+        if(uris.isNotEmpty()) withUploadNetwork({model.attachImages(uris,target)})
     }
     fun chooseFile() {
         val target=model.imageTarget()
