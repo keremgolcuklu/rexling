@@ -53,16 +53,21 @@ internal class WorkspaceSheetState(
     var composerOpen by mutableStateOf(false)
     var goToDirectoryOpen by mutableStateOf(false)
     var insertPathOpen by mutableStateOf(false)
+    var viewFileOpen by mutableStateOf(false)
+    var readOutputOpen by mutableStateOf(false)
+    var textViewerContent by mutableStateOf<TextViewerContent?>(null)
     var dockFloatingPane by mutableStateOf<String?>(null)
 
     fun isPaneObscured(activityVisible: Boolean): Boolean =
-        homeOpen || menu || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || activityVisible || picker.isNotEmpty() ||
+        homeOpen || menu || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || viewFileOpen ||
+            readOutputOpen || textViewerContent != null || activityVisible || picker.isNotEmpty() ||
             preferencesOpen || networkSettings || sshKeysSettings || servers || addServer ||
             forwards || newSession || appearance || about || neovimSettings || toolbarSettings ||
             controlSettings || alerts || fontPicker || closeTarget != null || dockFloatingPane != null
 
     fun needsWorkspaceBackdrop(hasActivePrompt: Boolean, activityVisible: Boolean): Boolean =
-        hasActivePrompt || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || customCommandsOpen || forwards || preferencesOpen ||
+        hasActivePrompt || quickSwitcherOpen || goToDirectoryOpen || insertPathOpen || viewFileOpen ||
+            readOutputOpen || textViewerContent != null || customCommandsOpen || forwards || preferencesOpen ||
             servers || networkSettings || sshKeysSettings || appearance || about || neovimSettings ||
             toolbarSettings || controlSettings || fontPicker || alerts ||
             picker == "tabs" || picker == "panes" || picker == "sessions" ||
@@ -70,7 +75,8 @@ internal class WorkspaceSheetState(
 
     fun canHandleHomeBack(activityVisible: Boolean, hasActivePrompt: Boolean): Boolean =
         !homeOpen && !composerOpen && !terminalSearchOpen && !tabOverview && !menu &&
-            !quickSwitcherOpen && !goToDirectoryOpen && !insertPathOpen && picker.isEmpty() && !preferencesOpen && !servers &&
+            !quickSwitcherOpen && !goToDirectoryOpen && !insertPathOpen && !viewFileOpen &&
+            !readOutputOpen && textViewerContent == null && picker.isEmpty() && !preferencesOpen && !servers &&
             !activityVisible && !diagnosticsOpen && !customCommandsOpen && !forwards &&
             !appearance && !about && !neovimSettings && !toolbarSettings && !controlSettings &&
             !fontPicker && !alerts && !newSession && !addServer && closeTarget == null &&

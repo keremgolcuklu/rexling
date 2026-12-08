@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import org.json.JSONArray
 
-internal enum class PathPickerMode { DIRECTORY, INSERT_PATH }
+internal enum class PathPickerMode { DIRECTORY, INSERT_PATH, VIEW_FILE }
 
 internal data class DirectoryCandidate(
     val path: String,
@@ -224,6 +224,8 @@ internal fun GoToDirectorySheet(
     onClose: () -> Unit,
 ) {
     val insertMode = mode == PathPickerMode.INSERT_PATH
+    val viewFileMode = mode == PathPickerMode.VIEW_FILE
+    val includeFiles = insertMode || viewFileMode
     var query by remember { mutableStateOf("") }
     var nextRequestId by remember { mutableStateOf(1L) }
     var activeRequestId by remember { mutableStateOf(0L) }
@@ -235,7 +237,7 @@ internal fun GoToDirectorySheet(
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(query, insertMode) {
+    LaunchedEffect(query, includeFiles) {
         val (dirPath, prefix) = DirectoryJumpStore.splitQueryForListDir(query)
         if (query.isNotEmpty() && !query.endsWith("/")) {
             kotlinx.coroutines.delay(120)
@@ -243,7 +245,7 @@ internal fun GoToDirectorySheet(
         val reqId = nextRequestId
         nextRequestId += 1
         activeRequestId = reqId
-        onRequestDirListing(reqId, dirPath, prefix, insertMode)
+        onRequestDirListing(reqId, dirPath, prefix, includeFiles)
     }
 
     val remoteCandidates = remember(dirListing, activeRequestId, filtered, query) {
@@ -277,11 +279,23 @@ internal fun GoToDirectorySheet(
         remoteCandidates.none { it.path == trimmedQuery }
 
     SettingsDrawer(
-        title = if (insertMode) "Insert Path" else "Go to Directory",
-        closeDescription = if (insertMode) "Close Insert Path" else "Close Go to Directory",
+        title = when (mode) {
+            PathPickerMode.DIRECTORY -> "Go to Directory"
+            PathPickerMode.INSERT_PATH -> "Insert Path"
+            PathPickerMode.VIEW_FILE -> "Browse & View File"
+        },
+        closeDescription = when (mode) {
+            PathPickerMode.DIRECTORY -> "Close Go to Directory"
+            PathPickerMode.INSERT_PATH -> "Close Insert Path"
+            PathPickerMode.VIEW_FILE -> "Close Browse & View File"
+        },
         onClose = onClose,
         hazeState = hazeState,
-        subtitle = if (insertMode) "Tap to insert escaped path, chevron to browse folders" else "Tap to cd, chevron to browse subfolders, or copy path",
+        subtitle = when (mode) {
+            PathPickerMode.DIRECTORY -> "Tap to cd, chevron to browse subfolders, or copy path"
+            PathPickerMode.INSERT_PATH -> "Tap to insert escaped path, chevron to browse folders"
+            PathPickerMode.VIEW_FILE -> "Tap a folder to browse, tap a file to view on this device"
+        },
     ) {
         val colors = MaterialTheme.colorScheme
         Column(
@@ -291,7 +305,7 @@ internal fun GoToDirectorySheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(if (insertMode) "Browse files or folders (e.g. ~/Desktop/)" else "Filter or browse path (e.g. ~/Desktop)") },
+                placeholder = { Text(if (includeFiles) "Browse files or folders (e.g. ~/Desktop/)" else "Filter or browse path (e.g. ~/Desktop)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
@@ -318,8 +332,12 @@ internal fun GoToDirectorySheet(
                 item(key = "direct:$trimmedQuery") {
                     DirectoryJumpRow(
                         path = trimmedQuery,
-                        subtitle = if (insertMode) "Insert ${DirectoryJumpStore.shellEscapeDirectory(trimmedQuery)}" else "Run ${DirectoryJumpStore.buildCdCommand(trimmedQuery)}",
-                        isFile = false,
+                        subtitle = when (mode) {
+                            PathPickerMode.DIRECTORY -> "Run ${DirectoryJumpStore.buildCdCommand(trimmedQuery)}"
+                            PathPickerMode.INSERT_PATH -> "Insert ${DirectoryJumpStore.shellEscapeDirectory(trimmedQuery)}"
+                            PathPickerMode.VIEW_FILE -> "Open file $trimmedQuery"
+                        },
+                        isFile = viewFileMode,
                         enabled = enabled,
                         removable = false,
                         onJump = {
@@ -340,11 +358,15 @@ internal fun GoToDirectorySheet(
                         path = item.path,
                         subtitle = item.label,
                         isFile = item.isFile,
-                        enabled = enabled,
+                        enabled = enabled || (viewFileMode && !item.isFile),
                         removable = false,
                         onJump = {
-                            onJump(item.path)
-                            onClose()
+                            if (viewFileMode && !item.isFile) {
+                                query = if (item.path.endsWith("/")) item.path else "${item.path}/"
+                            } else {
+                                onJump(item.path)
+                                onClose()
+                            }
                         },
                         onBrowse = if (item.isFile) null else ({
                             query = if (item.path.endsWith("/")) item.path else "${item.path}/"
@@ -357,7 +379,7 @@ internal fun GoToDirectorySheet(
             if (filtered.isEmpty() && remoteCandidates.isEmpty() && !showDirectJump) {
                 item(key = "empty") {
                     Text(
-                        if (insertMode) "No matching files or folders. Type a path above." else "No known directories yet. Type a path above to jump.",
+                        if (includeFiles) "No matching files or folders. Type a path above." else "No known directories yet. Type a path above to jump.",
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
                         style = SettingsType.detail,
                         color = colors.onSurfaceVariant,
@@ -373,11 +395,15 @@ internal fun GoToDirectorySheet(
                         path = item.path,
                         subtitle = subtitle,
                         isFile = item.isFile,
-                        enabled = enabled,
+                        enabled = enabled || viewFileMode,
                         removable = item.isRecent,
                         onJump = {
-                            onJump(item.path)
-                            onClose()
+                            if (viewFileMode) {
+                                query = if (item.path.endsWith("/")) item.path else "${item.path}/"
+                            } else {
+                                onJump(item.path)
+                                onClose()
+                            }
                         },
                         onBrowse = {
                             query = if (item.path.endsWith("/")) item.path else "${item.path}/"

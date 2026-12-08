@@ -14,7 +14,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import dev.chrisbanes.haze.HazeState
 
 @Composable
@@ -466,8 +469,12 @@ internal fun WorkspaceSheetsHost(
             CommandPaletteStore.saveCustom(context, updated)
         }, hazeState = workspaceHaze) { sheets.customCommandsOpen = false }
     }
-    if (sheets.goToDirectoryOpen || sheets.insertPathOpen) {
-        val pickerMode = if (sheets.insertPathOpen) PathPickerMode.INSERT_PATH else PathPickerMode.DIRECTORY
+    if (sheets.goToDirectoryOpen || sheets.insertPathOpen || sheets.viewFileOpen) {
+        val pickerMode = when {
+            sheets.viewFileOpen -> PathPickerMode.VIEW_FILE
+            sheets.insertPathOpen -> PathPickerMode.INSERT_PATH
+            else -> PathPickerMode.DIRECTORY
+        }
         DisposableEffect(model) {
             model.showPaneCatalog(true)
             onDispose { model.showPaneCatalog(false) }
@@ -507,7 +514,7 @@ internal fun WorkspaceSheetsHost(
             candidates = candidates,
             dirListing = state.dirListing,
             mode = pickerMode,
-            enabled = controlled,
+            enabled = if (pickerMode == PathPickerMode.VIEW_FILE) state.connected else controlled,
             hazeState = workspaceHaze,
             onRequestDirListing = { requestId, path, prefix, files ->
                 client.listDirectory(
@@ -520,19 +527,34 @@ internal fun WorkspaceSheetsHost(
                 )
             },
             onJump = { path ->
-                if (pickerMode == PathPickerMode.INSERT_PATH) {
-                    val escaped = DirectoryJumpStore.shellEscapeDirectory(path)
-                    if (escaped.isNotEmpty() && escaped != "''") {
-                        client.paste("$escaped ")
+                when (pickerMode) {
+                    PathPickerMode.VIEW_FILE -> {
+                        val resolved = TextViewerUtils.expandHomePath(path, state.dirListing?.home.orEmpty())
+                        val target = FileDownloadTarget(model.activeServer, displayedSession, chosen, resolved)
+                        withUploadNetwork(
+                            {
+                                model.downloads.startInAppView(target, context) { loaded ->
+                                    sheets.textViewerContent = loaded
+                                }
+                            },
+                            { model.downloads.notice = "Allow local network access to view files from this server." },
+                        )
                     }
-                } else {
-                    val command = DirectoryJumpStore.buildCdCommand(path)
-                    if (command.isNotEmpty()) {
-                        client.paste(command)
-                        client.type("\r")
-                        val updated = DirectoryJumpStore.recordRecent(recentDirectories, path)
-                        onRecentDirectoriesChange(updated)
-                        DirectoryJumpStore.saveRecent(context, updated)
+                    PathPickerMode.INSERT_PATH -> {
+                        val escaped = DirectoryJumpStore.shellEscapeDirectory(path)
+                        if (escaped.isNotEmpty() && escaped != "''") {
+                            client.paste("$escaped ")
+                        }
+                    }
+                    PathPickerMode.DIRECTORY -> {
+                        val command = DirectoryJumpStore.buildCdCommand(path)
+                        if (command.isNotEmpty()) {
+                            client.paste(command)
+                            client.type("\r")
+                            val updated = DirectoryJumpStore.recordRecent(recentDirectories, path)
+                            onRecentDirectoriesChange(updated)
+                            DirectoryJumpStore.saveRecent(context, updated)
+                        }
                     }
                 }
             },
@@ -550,7 +572,59 @@ internal fun WorkspaceSheetsHost(
             onClose = {
                 sheets.goToDirectoryOpen = false
                 sheets.insertPathOpen = false
+                sheets.viewFileOpen = false
             },
+        )
+    }
+    if (sheets.readOutputOpen) {
+        var captureRequestId by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(displayedSession, chosen, state.connected) {
+            if (state.connected && displayedSession.isNotBlank() && chosen.isNotBlank()) {
+                val nextId = System.nanoTime()
+                captureRequestId = nextId
+                client.captureOutput(nextId, session = displayedSession, block = chosen)
+            }
+        }
+        val captured = state.capturedOutput?.takeIf { it.requestId == captureRequestId && captureRequestId != 0L }
+        val viewerContent = when {
+            !state.connected -> TextViewerContent(
+                title = paneTitle.ifBlank { "Terminal output" },
+                subtitle = "Visible viewport",
+                text = client.terminal.value?.plainText().orEmpty(),
+                startAtBottom = true,
+            )
+            captured == null -> TextViewerContent(
+                title = paneTitle.ifBlank { "Terminal output" },
+                subtitle = state.directories[chosen].orEmpty(),
+                loading = true,
+                startAtBottom = true,
+            )
+            captured.status != "ok" -> TextViewerContent(
+                title = paneTitle.ifBlank { "Terminal output" },
+                subtitle = state.directories[chosen].orEmpty(),
+                text = client.terminal.value?.plainText().orEmpty(),
+                error = if (client.terminal.value == null) "Could not capture terminal output." else "",
+                startAtBottom = true,
+            )
+            else -> TextViewerContent(
+                title = paneTitle.ifBlank { "Terminal output" },
+                subtitle = state.directories[chosen].orEmpty(),
+                text = captured.content,
+                truncated = captured.truncated,
+                startAtBottom = true,
+            )
+        }
+        CleanTextViewerSheet(
+            content = viewerContent,
+            hazeState = workspaceHaze,
+            onClose = { sheets.readOutputOpen = false },
+        )
+    }
+    sheets.textViewerContent?.let { viewerContent ->
+        CleanTextViewerSheet(
+            content = viewerContent,
+            hazeState = workspaceHaze,
+            onClose = { sheets.textViewerContent = null },
         )
     }
     sheets.paletteRename?.let { target ->

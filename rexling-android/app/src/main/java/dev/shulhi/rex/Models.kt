@@ -310,6 +310,27 @@ data class DirListing(
     }
 }
 
+data class CapturedOutput(
+    val requestId: Long,
+    val status: String,
+    val content: String,
+    val truncated: Boolean = false,
+) {
+    companion object {
+        fun parse(o: JSONObject?): CapturedOutput? {
+            if (o == null) return null
+            val status = o.optString("status")
+            if (status.isEmpty()) return null
+            return CapturedOutput(
+                requestId = o.optLong("requestId", 0L),
+                status = status,
+                content = o.optString("content"),
+                truncated = o.optBoolean("truncated"),
+            )
+        }
+    }
+}
+
 data class ListeningPort(
     val blockId: String,
     val port: Int,
@@ -396,6 +417,7 @@ data class AppState(
     val clientActions: List<RexClientActionEvent> = emptyList(),
     val actionNotice: RexActionNotice?=null,
     val dirListing: DirListing?=null,
+    val capturedOutput: CapturedOutput?=null,
     val listeningPorts: List<ListeningPort> = emptyList(),
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
@@ -450,6 +472,7 @@ data class AppState(
                 clientActions=root.optJSONArray("clientActions").objects {RexClientActionEvent.parse(it as? JSONObject)}.filterNotNull(),
                 actionNotice=RexActionNotice.parse(root.optJSONObject("actionNotice")),
                 dirListing=DirListing.parse(root.optJSONObject("dirListing")),
+                capturedOutput=CapturedOutput.parse(root.optJSONObject("capturedOutput")),
                 listeningPorts=ListeningPort.parseMap(root.optJSONObject("listeningPorts")),
                 sessions = root.optJSONArray("sessions").objects { value ->
                     val s = value as JSONObject; SessionItem(s.getString("session_id"), s.optString("label", "Session"))

@@ -256,6 +256,79 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         }
     }
 
+    fun startInAppView(
+        target: FileDownloadTarget,
+        launchContext: Context = context,
+        onTextLoaded: (TextViewerContent) -> Unit,
+    ) {
+        if (active != null) return
+        active = target
+        fraction = null
+        job = scope.launch {
+            var cached: File? = null
+            var launchedExternal = false
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    DownloadFiles.pruneCache(context.cacheDir)
+                    val dest = DownloadFiles.createPreviewFile(context.cacheDir, target.name)
+                    cached = dest
+                    downloadToFile(target, dest)
+                    dest
+                }
+                val textResult = withContext(Dispatchers.IO) {
+                    val sample = ByteArray(4096)
+                    val read = file.inputStream().use { it.read(sample) }.coerceAtLeast(0)
+                    if (!TextViewerUtils.isLikelyTextBytes(sample, read)) return@withContext null
+                    val maxBytes = TextViewerUtils.MAX_INLINE_TEXT_BYTES
+                    val totalSize = file.length()
+                    val truncated = totalSize > maxBytes
+                    val bytes = file.inputStream().use { input ->
+                        val buf = ByteArray(minOf(totalSize, maxBytes.toLong()).toInt().coerceAtLeast(0))
+                        var offset = 0
+                        while (offset < buf.size) {
+                            val n = input.read(buf, offset, buf.size - offset)
+                            if (n <= 0) break
+                            offset += n
+                        }
+                        if (offset == buf.size) buf else buf.copyOf(offset)
+                    }
+                    TextViewerContent(
+                        title = target.name,
+                        subtitle = target.path,
+                        text = String(bytes, Charsets.UTF_8),
+                        truncated = truncated,
+                        showLineNumbersByDefault = true,
+                    )
+                }
+                if (textResult != null) {
+                    onTextLoaded(textResult)
+                } else {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val mime = DownloadFiles.mimeTypeFor(file.name)
+                    val newTask = launchContext !is Activity
+                    val intent = DownloadFiles.buildOpenIntent(uri, mime, newTask)
+                    try {
+                        launchContext.startActivity(intent)
+                        launchedExternal = true
+                    } catch (_: ActivityNotFoundException) {
+                        notice = "No app on this device can open ${target.name}."
+                    }
+                }
+            } catch (canceled: CancellationException) {
+                throw canceled
+            } catch (error: Exception) {
+                notice = error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Could not open the file."
+            } finally {
+                if (!launchedExternal) cached?.parentFile?.let { folder ->
+                    withContext(NonCancellable + Dispatchers.IO) { runCatching { folder.deleteRecursively() } }
+                }
+                active = null
+                fraction = null
+                job = null
+            }
+        }
+    }
+
     private suspend fun saveFile(target: FileDownloadTarget,destination: Uri) {
         val staged=File.createTempFile("rex-download-",".part",context.cacheDir)
         try {
