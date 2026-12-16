@@ -41,7 +41,8 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable internal fun ServersSheet(model: RexModel,hazeState: dev.chrisbanes.haze.HazeState?=null,onDismiss: ()->Unit) {
+@Composable internal fun ServersSheet(model: RexModel,hazeState: dev.chrisbanes.haze.HazeState?=null,
+    requestLocalNetwork: LocalNetworkRequest={onGranted,_->onGranted()},onDismiss: ()->Unit) {
     var editing by remember {mutableStateOf<ServerProfile?>(null)}
     var editor by remember {mutableStateOf(false)}
     var revealedServer by remember {mutableStateOf<String?>(null)}
@@ -67,7 +68,7 @@ import kotlinx.coroutines.launch
                     revealed=revealedServer==server.id,onReveal={open->
                         if(open) revealedServer=server.id else if(revealedServer==server.id) revealedServer=null
                     },
-                    onSelect={onDismiss();model.connectServer(server.id)},
+                    onSelect={onDismiss();model.connectServer(server.id,onPermissionRequired={requestLocalNetwork({},{})})},
                     onEdit={editing=server;editor=true},
                     onDisconnect={model.disconnectServer(server.id)},
                     onRemove={model.forgetServer(server.id)},
@@ -79,7 +80,8 @@ import kotlinx.coroutines.launch
         val server=editing
         ServerEditor(server,onClose={editor=false},status=model.serverStatuses[server?.id] ?: ServerStatus(),
             onRemove=server?.let {profile->{model.forgetServer(profile.id)}},
-            onSave={label,endpoint,icon->model.saveServer(server?.id,label,endpoint,icon)})
+            requestLocalNetwork=requestLocalNetwork,
+            onSave={label,endpoint,icon->model.saveServer(server?.id,label,endpoint,icon,onPermissionRequired={requestLocalNetwork({},{})})})
     }
 }
 
@@ -177,7 +179,9 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ServerEditor(
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
-    onRemove: (() -> Unit)?=null,onSave: (String,String,ServerIcon)->String?,
+    onRemove: (() -> Unit)?=null,
+    requestLocalNetwork: LocalNetworkRequest={onGranted,_->onGranted()},
+    onSave: (String,String,ServerIcon)->String?,
 ) {
     val networkStatus by NetworkSettings.status.collectAsState()
     val tailnetConnected=networkStatus.optJSONObject("tailscale")?.optString("BackendState")=="Running"
@@ -193,6 +197,7 @@ import kotlinx.coroutines.launch
     var networkOpen by remember {mutableStateOf(false)}
     var confirmRemove by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)}
+    val permissionGranted by LocalNetworkPermission.granted.collectAsState()
     val scope=rememberCoroutineScope()
     val scroll=rememberScrollState()
     val colors=MaterialTheme.colorScheme
@@ -207,7 +212,7 @@ import kotlinx.coroutines.launch
     var urlCheck by remember(normalized,route,checkingKey,checkAllowed,tailnetConnected) {
         mutableStateOf<ServerUrlCheck>(ServerUrlCheck.Editing)
     }
-    LaunchedEffect(normalized,route,checkingKey,checkAllowed,tailnetConnected,reachable) {
+    LaunchedEffect(normalized,route,checkingKey,checkAllowed,tailnetConnected,reachable,permissionGranted) {
         if(normalized==null || !checkAllowed || reachable) return@LaunchedEffect
         urlCheck=ServerUrlCheck.Editing
         delay(700)
@@ -220,7 +225,7 @@ import kotlinx.coroutines.launch
     }
     val urlState=if(reachable) ServerUrlCheck.Reachable(status.version) else urlCheck
 
-    fun save() {
+    fun save(checkPermission: Boolean=true) {
         if(busy) return
         val profile=runCatching {ServerProfile.create(name,endpoint,icon=icon)}.getOrElse {error=it.message;return}
         val requestedRoute=route
@@ -228,6 +233,12 @@ import kotlinx.coroutines.launch
         busy=true
         error=null
         scope.launch {
+            if(checkPermission && NetworkSettings.requiresLocalNetworkPermission(profile.endpoint,requestedRoute)) {
+                requestLocalNetwork(
+                    {busy=false;save(checkPermission=false)},
+                    {busy=false;error="Allow local network access to connect to this server."})
+                return@launch
+            }
             val previousRoute=NetworkSettings.route(profile.endpoint)
             val previousKey=NetworkSettings.selectedKey(profile.endpoint)
             var committed=false
@@ -259,7 +270,7 @@ import kotlinx.coroutines.launch
     SettingsDrawer(if(server==null) "Add server" else "Edit server","Close server editor",onClose,
         onBack=onClose.takeIf {server!=null},backDescription="Back to servers",surfaceColor=colors.surface,
         showClose=server==null,dismissEnabled=!busy,headerActions={
-            Button(::save,enabled=endpoint.isNotBlank() && !busy,modifier=Modifier.padding(end=8.dp),
+            Button({save()},enabled=endpoint.isNotBlank() && !busy,modifier=Modifier.padding(end=8.dp),
                 contentPadding=PaddingValues(horizontal=16.dp,vertical=6.dp)) {
                 Text(if(busy) "Saving…" else if(server==null) "Save & connect" else "Save",style=SettingsType.row)
             }
@@ -274,10 +285,16 @@ import kotlinx.coroutines.launch
                     enabled=!busy,textStyle=SettingsType.body,shape=shape)
             }
             OutlinedTextField(endpoint,{endpoint=it;error=null},Modifier.fillMaxWidth(),label={Text("Server URL")},singleLine=true,
-                enabled=!busy,isError=urlState is ServerUrlCheck.Error,textStyle=SettingsType.body.copy(fontFamily=MonoUi),shape=shape,
+                enabled=!busy,isError=urlState is ServerUrlCheck.Error || urlState==ServerUrlCheck.SshHostKeyChanged,
+                textStyle=SettingsType.body.copy(fontFamily=MonoUi),shape=shape,
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
                 placeholder={Text("https://host.tailnet.ts.net",style=SettingsType.detail,fontFamily=MonoUi)},
                 supportingText={ServerUrlStatus(urlState)})
+            if(urlState==ServerUrlCheck.LocalNetworkPermission) {
+                TextButton(enabled=!busy,onClick={requestLocalNetwork({error=null},{error="Local network access was denied."})}) {
+                    Text("Allow local network access")
+                }
+            }
             if(normalized!=null) {
                 Column {
                     ExposedDropdownMenuBox(routesOpen,{if(!busy) routesOpen=it}) {
@@ -340,6 +357,10 @@ import kotlinx.coroutines.launch
                         }
                     },style=SettingsType.detail)
                 }
+                ServerUrlCheck.VerifySshHost -> Text("Verify the SSH fingerprint when connecting",style=SettingsType.detail)
+                ServerUrlCheck.SshHostKeyChanged -> Text("SSH host key changed · Review the fingerprint when connecting",
+                    style=SettingsType.detail,color=colors.error)
+                ServerUrlCheck.LocalNetworkPermission -> Text("Local network access is needed to check this server",style=SettingsType.detail)
                 is ServerUrlCheck.Error -> {
                     Box(Modifier.size(14.dp).border(1.dp,colors.error,CircleShape),contentAlignment=Alignment.Center) {
                         Text("!",style=SettingsType.paneDetail,color=colors.error)

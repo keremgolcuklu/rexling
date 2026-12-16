@@ -57,6 +57,7 @@ internal fun WorkspaceSheetsHost(
     onClosePaneTarget: (BlockItem) -> TerminalCloseTarget,
     onCloseTabTarget: (WindowItem) -> TerminalCloseTarget,
     withUploadNetwork: (() -> Unit, () -> Unit) -> Unit,
+    requestLocalNetwork: LocalNetworkRequest,
 ) {
     AnimatedVisibility(
         visible = sheets.homeOpen,
@@ -163,6 +164,8 @@ internal fun WorkspaceSheetsHost(
             model.activeServer,
             state.connected,
             hazeState = workspaceHaze,
+            backgroundConnectionMinutes = model.backgroundConnectionMinutes,
+            onBackgroundConnectionMinutes = model::changeBackgroundConnectionMinutes,
             onBack = sheets.backToPreferences { sheets.networkSettings = false },
         ) { sheets.closeSubSheet { sheets.networkSettings = false } }
     }
@@ -322,8 +325,13 @@ internal fun WorkspaceSheetsHost(
             withUploadNetwork({ PortForwards.start(context, target.profile, target.session, host, port, local) }, {})
         }
     }
-    if (sheets.servers) ServersSheet(model, hazeState = workspaceHaze) { sheets.servers = false }
-    if (sheets.addServer) ServerEditor(null, onClose = { sheets.addServer = false }, onSave = { label, url, icon -> model.saveServer(null, label, url, icon) })
+    if (sheets.servers) ServersSheet(model, hazeState = workspaceHaze, requestLocalNetwork = requestLocalNetwork) { sheets.servers = false }
+    if (sheets.addServer) ServerEditor(
+        null,
+        onClose = { sheets.addServer = false },
+        requestLocalNetwork = requestLocalNetwork,
+        onSave = { label, url, icon -> model.saveServer(null, label, url, icon, onPermissionRequired = { requestLocalNetwork({}, {}) }) },
+    )
     if (sheets.tabOverview) {
         TabOverviewSheet(
             activeServer = model.activeServer,

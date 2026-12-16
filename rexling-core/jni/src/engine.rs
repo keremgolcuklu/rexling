@@ -140,6 +140,9 @@ type InputReply = Pin<Box<dyn Future<Output = Result<Value>>>>;
 struct InputAck {target:Target,paste:bool,reply:InputReply}
 // Kotlin's marker for Shift+Enter (TerminalInput.SHIFT_ENTER).
 const SHIFT_ENTER:&str="\x1b[13;2u";
+fn input_scrolls_to_bottom(value: &Value) -> bool {
+    value["type"] == "paste" || (value["type"] == "input" && value["preserveViewport"] != true)
+}
 fn kitty_super_event(text: &str) -> Option<Value> {
     let body = text.strip_prefix("\x1b[")?.strip_suffix('u')?;
     let (code_str, mod_str) = body.split_once(';')?;
@@ -528,6 +531,7 @@ struct Actor {
     theme: Option<Value>,
     creating: bool,
     paused: bool,
+    background_disconnect_at: Option<tokio::time::Instant>,
     retry: Option<tokio::time::Instant>,
     backoff: u64,
     dirty: bool,
@@ -643,6 +647,7 @@ impl Actor {
             theme: None,
             creating: false,
             paused: false,
+            background_disconnect_at: None,
             retry: None,
             backoff: INITIAL_BACKOFF_MS,
             dirty: false,
@@ -754,7 +759,7 @@ impl Actor {
         loop {
             // RPC replies can carry earlier events; consume those before reading the socket again.
             if let Some(event)=self.control.as_mut().and_then(|c|c.events.pop_front()) {
-                if let Err(error)=self.event(event).await {self.recover(error);}
+                if !self.paused && let Err(error)=self.event(event).await {self.recover(error);}
                 continue;
             }
             if !self.input_acks.iter().any(|ack|ack.paste) && self.commands.ready(self.input_acks.len(),self.input_limit) {
@@ -772,8 +777,13 @@ impl Actor {
             let mirror_due = self.mirror.due().filter(|_| self.visible);
             let mirror_retry = self.mirror.retry_due().filter(|_| self.visible && active && self.control.is_some());
             let undo_expires = self.undo_close.as_ref().map(|close| close.expires);
+            let background_disconnect_at = self.background_disconnect_at;
             let liveness_due = self.liveness_deadline.filter(|_| active && self.visible && self.control.is_some());
             tokio::select! {
+                _ = async { if let Some(at) = background_disconnect_at { tokio::time::sleep_until(at).await; } else { pending::<()>().await; } } => {
+                    self.lose_connections();
+                    self.publish();
+                },
                 _ = async { if let Some(deadline) = liveness_due { tokio::time::sleep_until(deadline).await; } else { pending::<()>().await; } } => {
                     self.liveness_reply = None;
                     self.liveness_deadline = None;
@@ -970,7 +980,7 @@ impl Actor {
                 },
                 message=async {match &mut self.control{Some(c)=>c.next_message().await,None=>pending().await}}=>{
                     match message {
-                        Ok(message)=>if message["type"]=="event" && let Err(e)=self.event(message).await {self.recover(e);},
+                        Ok(message)=>if !self.paused && message["type"]=="event" && let Err(e)=self.event(message).await {self.recover(e);},
                         Err(e)=>self.recover(e),
                     }
                 },
@@ -979,6 +989,7 @@ impl Actor {
                         Ok(chunk)=>{
                             let result=self.replica.as_mut().context("terminal replica missing").and_then(|r|r.feed(&chunk));
                             if let Err(e)=result {
+                                if self.paused {self.recover(e);continue;}
                                 self.error=format!("Terminal state could not be decoded: {e}");
                                 self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
                             } else {
@@ -1119,11 +1130,11 @@ impl Actor {
                         }
                     }
                 },
-                _=async {if active {heartbeat.tick().await;}else{pending::<()>().await;}}=>{
+                _=async {if active || background_disconnect_at.is_some() {heartbeat.tick().await;}else{pending::<()>().await;}}=>{
                     let result=async {
                         if let Some(c)=&mut self.control{
                             c.ping().await?;
-                            if self.visible && self.liveness_reply.is_none() {
+                            if active && self.visible && self.liveness_reply.is_none() {
                                 let reply = c.start_call("server.version", json!({})).await?;
                                 let now = tokio::time::Instant::now();
                                 self.liveness_reply = Some((now, Box::pin(reply.receive()) as ProgramTask));
@@ -1145,6 +1156,7 @@ impl Actor {
         }
     }
     async fn disconnect(&mut self) {
+        self.background_disconnect_at = None;
         self.program_resume = None;
         self.server_version.clear();
         self.server_version_reply = None;
@@ -1186,6 +1198,7 @@ impl Actor {
         self.has_connected_once = false;
     }
     fn lose_connections(&mut self) {
+        self.background_disconnect_at = None;
         self.program_resume = None;
         self.server_version.clear();
         self.server_version_reply = None;
@@ -1231,6 +1244,72 @@ impl Actor {
             self.backoff = (self.backoff * 2).min(MAX_BACKOFF_MS);
         }
         self.publish();
+    }
+
+    async fn pause(&mut self, keep_alive: Duration) {
+        if self.paused {
+            if keep_alive.is_zero() && self.background_disconnect_at.is_some() {
+                self.lose_connections();
+                self.publish();
+            }
+            return;
+        }
+
+        let deadline = tokio::time::Instant::now() + keep_alive;
+        let released = tokio::time::timeout(Duration::from_secs(2), self.release_session_panes()).await;
+        self.paused = true;
+        self.retry = None;
+        self.liveness_reply = None;
+        self.liveness_deadline = None;
+        if self.phase == "connected" && self.control.is_some() && matches!(released, Ok(Ok(())))
+            && deadline > tokio::time::Instant::now()
+        {
+            self.background_disconnect_at = Some(deadline);
+            self.input_acks.clear();
+            self.retained_floating = None;
+            self.program_resume = None;
+            self.undo_close = None;
+            self.clipboard = Value::Null;
+        } else {
+            self.lose_connections();
+        }
+        if self.endpoint.is_some() {
+            self.phase = "paused".into();
+        }
+        self.publish();
+    }
+
+    async fn resume(&mut self) {
+        if !self.paused {
+            return;
+        }
+        if self.background_disconnect_at.take().is_some_and(|at| at > tokio::time::Instant::now()) {
+            let refreshed = tokio::time::timeout(Duration::from_secs(3), async {
+                // Reconcile changes made on the desktop while the app was paused.
+                self.refresh_session_catalog().await?;
+                self.refresh_close_view().await
+            }).await;
+            if matches!(refreshed, Ok(Ok(_))) {
+                self.paused = false;
+                self.phase = "connected".into();
+                self.backoff = INITIAL_BACKOFF_MS;
+                self.error.clear();
+                self.activity_full = true;
+                self.activity_refresh = tokio::time::Instant::now();
+                self.program_refresh = self.activity_refresh;
+                self.publish();
+                return;
+            }
+        }
+        if self.control.is_some() {
+            self.lose_connections();
+        }
+        self.paused = false;
+        if self.endpoint.is_some() {
+            self.retry = self.network_online.then(tokio::time::Instant::now);
+            self.phase = "reconnecting".into();
+            self.publish();
+        }
     }
     fn clear_ended_session(&mut self, session: String) {
         if self.selected_session == session { self.undo_close = None; }
@@ -1754,6 +1833,7 @@ impl Actor {
         };
         let events: Vec<_>=replica.events.drain(..).collect();
         let clipboard=replica.clipboard_write.take();
+        if self.paused {return;}
         let changed=!events.is_empty() || clipboard.is_some();
         if let Some(text)=clipboard {
             self.clipboard_serial+=1;
@@ -1822,8 +1902,11 @@ impl Actor {
         // Render only if typing actually moved the viewport. An unconditional render here
         // publishes an unchanged frame and starts the 16 ms render throttle just before
         // the echo arrives, so every echo waited a full frame interval.
-        let scrolled_back=self.screen.as_ref().is_some_and(|f|f.scroll_offset+f.scroll_visible<f.scroll_total);
-        if !click && let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {replica.terminal()?.scroll_to_bottom();if scrolled_back {self.dirty=true;}}
+        if input_scrolls_to_bottom(&value)
+            && let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {
+            replica.terminal()?.scroll_to_bottom();
+            if self.screen.as_ref().is_some_and(|f|f.scroll_offset+f.scroll_visible<f.scroll_total) {self.dirty=true;}
+        }
         // Unlike terminal.write, block.event is serialized by Rex on this connection.
         // An unidentified key with text preserves our already-encoded input bytes;
         // it bypasses Lua bindings, matching the previous raw-write behavior.
@@ -1898,6 +1981,10 @@ impl Actor {
     async fn command(&mut self, value: Value) -> Result<()> {
         let kind=value["type"].as_str().context("command type missing")?;
         ensure!(!self.monitoring || matches!(kind,"monitor"|"connect"|"disconnect"|"network"|"retry"|"activity_seen"),"Background monitor is read-only");
+        if self.background_disconnect_at.is_some() && !matches!(kind,
+            "connect"|"disconnect"|"network"|"pause"|"resume"|"retry"|"preview"|"theme"|"activity"|"activity_seen"|"mirror"|"mirror_obscured") {
+            return Ok(());
+        }
         match kind {
             "rex_action" => {
                 let action = value["action"].as_str().context("action required")?.trim().to_owned();
@@ -2678,7 +2765,7 @@ impl Actor {
                 if value["type"]=="resize" && !self.controlled {return Ok(());}
                 ensure!(self.controlled, "Take control before typing");
                 let kind = value["type"].as_str().unwrap();
-                if kind != "resize"
+                if input_scrolls_to_bottom(&value)
                     && let Some(replica) = self.replica.as_mut().filter(|r| r.ready())
                 {
                     replica.terminal()?.scroll_to_bottom();
@@ -2702,23 +2789,15 @@ impl Actor {
                 }
             }
             "pause" => {
-                // Always drop connections after this bounded explicit-release attempt.
-                let _=tokio::time::timeout(Duration::from_secs(2),self.release_session_panes()).await;
-                self.paused = true;
-                self.retry = None;
-                self.lose_connections();
-                if self.endpoint.is_some() {
-                    self.phase = "paused".into();
-                }
-                self.publish();
+                let seconds = value["keepAliveSeconds"].as_u64().unwrap_or(0).min(30 * 60);
+                self.pause(Duration::from_secs(seconds)).await;
             }
             "resume" => {
-                self.paused = false;
-                if self.endpoint.is_some() && self.control.is_none() {
-                    self.retry = self.network_online.then(tokio::time::Instant::now);
-                    self.phase = "reconnecting".into();
-                    self.publish();
+                // Android's elapsed time includes device sleep. The runtime timer can stop during suspend.
+                if value["backgroundExpired"] == true && self.background_disconnect_at.is_some() {
+                    self.lose_connections();
                 }
+                self.resume().await;
             }
             "refresh" => {
                 self.sessions = self

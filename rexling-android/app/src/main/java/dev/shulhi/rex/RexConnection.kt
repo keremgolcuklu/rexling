@@ -188,7 +188,13 @@ internal class RexConnection(application: Application, private val scope: Corout
     internal fun imageInputTarget(): String = "$navigationSerial:${state.value.connectionEpoch}:${state.value.selectedSession}:${state.value.selectedBlock}"
     fun keyTarget(): String = "$keyEpoch:$navigationSerial:${state.value.selectedSession}:${state.value.selectedBlock}"
     fun keyForTarget(name: String,target: String) {
-        if(target==keyTarget()) type(TerminalInput.key(name))
+        if(target!=keyTarget()) return
+        val current=state.value
+        val program=current.programs[current.selectedBlock]?.kind
+        val arrow=when(name) {"left","right","up","down"->true;else->false}
+        val preserveViewport=arrow && current.selectedBlock !in current.cachedPrograms &&
+            (program==ProgramKind.CODEX || program==ProgramKind.CLAUDE)
+        sendInput(TerminalInput.key(name),preserveViewport=preserveViewport)
     }
     internal fun toolbarEnter(action: ToolbarEnterAction, target: String) {
         if (target != keyTarget()) return
@@ -236,6 +242,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     private var handle = 0L
     private var resizeJob: Job? = null
     private var lastSize = 0 to 0
+    private var backgroundConnectionUntil = 0L
     private val pollGate = ForegroundPollGate()
     private val foreground: Boolean get() = pollGate.isForeground
     private val closed: Boolean get() = pollGate.isClosed
@@ -305,6 +312,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                                 if(old.controlled!=next.controlled || old.selectedBlock!=next.selectedBlock || old.phase!=next.phase) cancelKeyRepeats()
                                 if(!next.controlled || old.selectedBlock!=next.selectedBlock) resetModifiers()
                                 publishActivityState(next)
+                                if(old.phase=="paused" && next.connected) sendMirror()
                                 queueDisplay(next)
                                 hasSemanticPrompts=next.screen?.hasSemanticPrompt==true
                                 hasScreen=next.screen!=null
@@ -606,16 +614,23 @@ internal class RexConnection(application: Application, private val scope: Corout
             "lines" to lines,"col" to col,"row" to row,"cw" to cw,"ch" to ch)
     }
     fun releaseControl() { activation.release();resizeJob?.cancel();cancelKeyRepeats();controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""; if(state.value.selectedBlock.isNotBlank()) command("release") }
-    fun pause() {
+    fun pause(keepAliveMinutes: Int = 0) {
         presentation.flush()
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats()
         navigationRequest = NavigationRequest()
-        pollGate.pause(); resizeJob?.cancel(); controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
+        if (foreground || keepAliveMinutes == 0) backgroundConnectionUntil = android.os.SystemClock.elapsedRealtime() + keepAliveMinutes * 60_000L
+        pollGate.pause(); resizeJob?.cancel(); controlModifier = false; altModifier = false; cmdModifier = false; shiftState=ShiftKeyState(); keyboardRequest=""
         setState(state.value.copy(controlled = false, phase = if (state.value.connected) "paused" else state.value.phase))
-        command("pause")
+        command("pause", "keepAliveSeconds" to (keepAliveMinutes * 60))
     }
-    fun resume() { policyInput=null;if(!foreground) {activation.resume();restoreWorkspace=true};pollGate.resume(); command("resume") }
+    fun resume() {
+        policyInput = null
+        val backgroundExpired = !foreground && android.os.SystemClock.elapsedRealtime() >= backgroundConnectionUntil
+        if (!foreground) { activation.resume(); restoreWorkspace = true }
+        pollGate.resume()
+        command("resume", "backgroundExpired" to backgroundExpired)
+    }
     fun toggleControl() { controlModifier = !controlModifier }
     fun toggleAlt() { altModifier = !altModifier }
     fun toggleCmd() { cmdModifier = !cmdModifier }
@@ -635,15 +650,15 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun type(text: String) = sendInput(text)
 
-    private fun sendInput(text: String, submit: Boolean = false) {
+    private fun sendInput(text: String, submit: Boolean = false, preserveViewport: Boolean = false) {
         if (!visible || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
-        boundView?.get()?.keyboardPan?.followCursor()
+        if (!preserveViewport) boundView?.get()?.keyboardPan?.followCursor()
         flushImeComposition()
         val hideKeyboard = submit && !controlModifier && !altModifier && !cmdModifier && !shiftModifier &&
             preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false)
         val input = TerminalInput.modified(text, controlModifier, altModifier, shiftModifier, cmdModifier)
         controlModifier = false; altModifier = false; cmdModifier = false; shiftState=shiftState.consume(); keyboardRequest=""
-        val sent = command("input", "text" to input,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)
+        val sent = command("input", "text" to input,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch,"preserveViewport" to preserveViewport)
         if (sent && hideKeyboard) boundView?.get()?.hideKeyboard()
     }
     fun scrollPrompt(direction: Int) {

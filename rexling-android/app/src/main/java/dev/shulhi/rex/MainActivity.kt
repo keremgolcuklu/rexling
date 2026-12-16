@@ -113,6 +113,30 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun RexApp(model: RexModel) {
     val client=model.activeClient
+    val context=LocalContext.current
+    var pendingPermission by remember {mutableStateOf<Pair<()->Unit,()->Unit>?>(null)}
+    val localNetwork=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {granted->
+        val pending=pendingPermission
+        pendingPermission=null
+        LocalNetworkPermission.refresh(context)
+        if(granted) {
+            model.localNetworkPermissionGranted()
+            pending?.first?.invoke()
+        } else pending?.second?.invoke()
+    }
+    DisposableEffect(Unit) {onDispose {pendingPermission?.second?.invoke();pendingPermission=null}}
+    val requestLocalNetwork: LocalNetworkRequest = {onGranted,onDenied->
+        if(LocalNetworkPermission.available(context)) {
+            LocalNetworkPermission.refresh(context)
+            model.localNetworkPermissionGranted()
+            onGranted()
+        }
+        else if(pendingPermission!=null) onDenied()
+        else {
+            pendingPermission=onGranted to onDenied
+            localNetwork.launch(LocalNetworkPermission.NAME)
+        }
+    }
     val noticeHaze=remember {HazeState()}
     val captureNotice=rememberBackdropCapture(PortForwards.linkNotice!=null)
     Box(Modifier.fillMaxSize()) {
@@ -129,7 +153,7 @@ class MainActivity : ComponentActivity() {
             LocalKeyboardToolbarStyle provides KeyboardToolbarStyleOptions(model.keyboardToolbarUseSymbols,model.keyboardToolbarHaptics),
         ) {
             Box(Modifier.fillMaxSize().then(if(captureNotice) Modifier.hazeSource(noticeHaze) else Modifier)) {
-                key(model.activeServerId) {RexWorkspace(model,client)}
+                key(model.activeServerId) {RexWorkspace(model,client,requestLocalNetwork)}
             }
         }
         ForwardLinkUi(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(end=12.dp,bottom=116.dp),hazeState=noticeHaze)
@@ -138,12 +162,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun RexWorkspace(model: RexModel,client: RexConnection) {
+@Composable private fun RexWorkspace(model: RexModel,client: RexConnection,requestLocalNetwork: LocalNetworkRequest) {
     val state by client.chromeState.collectAsState()
     val connectionRequested=model.activeConnectionRequested
-    val connectionPhase=if(connectionRequested && state.phase in listOf("disconnected","paused")) {
-        if(client.hasScreen) "reconnecting" else "connecting"
-    } else state.phase
+    val connectionPhase=when {
+        connectionRequested && model.needsLocalNetwork(model.activeServerId) -> "local_network_permission"
+        connectionRequested && state.phase in listOf("disconnected","paused") -> if(client.hasScreen) "reconnecting" else "connecting"
+        else -> state.phase
+    }
+    fun retryActiveConnection() {
+        if(connectionPhase=="local_network_permission") requestLocalNetwork({},{})
+        else model.retryServer(model.activeServerId)
+    }
     val navigation=client.navigationRequest
     val displayedSession=navigation.session ?: state.selectedSession
     val currentSessionKey=sessionKey(model.activeServerId,displayedSession)
@@ -173,17 +203,9 @@ class MainActivity : ComponentActivity() {
     val context=LocalContext.current
     var recentCommands by remember {mutableStateOf(CommandPaletteStore.loadRecent(context))}
     var customCommands by remember {mutableStateOf(CommandPaletteStore.loadCustom(context))}
-    var networkAction by remember {mutableStateOf<(() ->Unit)?>(null)}
-    var networkDenied by remember {mutableStateOf<(() ->Unit)?>(null)}
-    val localNetwork=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {granted->
-        val action=networkAction;val denied=networkDenied;networkAction=null;networkDenied=null
-        if(granted) action?.invoke() else {denied?.invoke();model.images.notice="Allow local network access to connect to Rex."}
-    }
-    DisposableEffect(Unit) {onDispose {networkDenied?.invoke();networkAction=null;networkDenied=null}}
     fun withUploadNetwork(action: ()->Unit,onDenied: ()->Unit={}) {
-        if(Build.VERSION.SDK_INT>=37 && context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            if(networkAction!=null) {onDenied();return}
-            networkAction=action;networkDenied=onDenied;localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
+        if(!LocalNetworkPermission.available(context)) {
+            requestLocalNetwork(action) {onDenied();model.images.notice="Allow local network access to connect to Rex."}
         } else action()
     }
     val imageCommit: (android.net.Uri,()->Unit)->Boolean={uri,release->
@@ -652,14 +674,14 @@ class MainActivity : ComponentActivity() {
                                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),shape=RoundedCornerShape(12.dp))
                                 connectionError?.let {Text(it,color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
                                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick={connectionError=model.connect(endpoint)},enabled=endpoint.isNotBlank()){Text("Connect")}
+                                    Button(onClick={connectionError=model.connect(endpoint,onPermissionRequired={requestLocalNetwork({},{})})},enabled=endpoint.isNotBlank()){Text("Connect")}
                                     TextButton(onClick={sheets.servers=true}) {Text("Servers")}
                                     TextButton(onClick={model.previewServer(model.activeServerId)}){Text("Try preview")}
                                 }
                             }
                         }
                     }
-                    if(blocks.isEmpty() && model.servers.isNotEmpty()) ConnectionNotice(connectionPhase,model.networkAvailable,client::retryNow)
+                    if(blocks.isEmpty() && model.servers.isNotEmpty()) ConnectionNotice(connectionPhase,model.networkAvailable,::retryActiveConnection)
                     if(blocks.isEmpty() && state.connected && !state.creating && state.sessions.isEmpty()) {
                         EmptySessionContent(model.activeServer.label,ready,{sheets.newSession=true},Modifier.weight(1f).fillMaxWidth())
                     }
@@ -795,7 +817,7 @@ class MainActivity : ComponentActivity() {
                                 PaneCornerTrigger(cornerModifier) {showSinglePaneActions=true}
                             }
                         }
-                        ConnectionNotice(connectionPhase,model.networkAvailable,client::retryNow,Modifier.align(Alignment.TopCenter).padding(8.dp))
+                        ConnectionNotice(connectionPhase,model.networkAvailable,::retryActiveConnection,Modifier.align(Alignment.TopCenter).padding(8.dp))
                         val belowPaneControls=if(showSinglePaneActions) Modifier.offset {IntOffset(0,currentHeaderOverlap()+46.dp.roundToPx())} else Modifier
                         ReadyNotice(state.connectionEpoch,controlled,ready,Modifier.align(Alignment.TopCenter).then(belowPaneControls).padding(8.dp),
                             hazeState=terminalHaze,onVisibleChange={readyBackdrop=it})
@@ -895,6 +917,7 @@ class MainActivity : ComponentActivity() {
         workspaceHaze=workspaceHaze,onOpenPane=::openPane,
         onClosePaneTarget=::closePaneTarget,onCloseTabTarget=::closeTabTarget,
         withUploadNetwork=::withUploadNetwork,
+        requestLocalNetwork=requestLocalNetwork,
     )
 
 }
