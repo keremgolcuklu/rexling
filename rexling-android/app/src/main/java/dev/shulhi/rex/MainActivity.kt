@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -90,7 +91,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(immersive) {window.applyImmersiveStatusBar(immersive)}
             SideEffect {WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars=!dark}
             CompositionLocalProvider(LocalImmersiveStatusBar provides immersive) {
-                RexTheme(dark,model.theme(dark),model.tintWithTheme) {RexApp(model)}
+                WithAppZoom(model.appZoomLevels) {
+                    RexTheme(dark,model.theme(dark),model.tintWithTheme) {RexApp(model)}
+                }
             }
         }
     }
@@ -102,6 +105,22 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {super.onWindowFocusChanged(hasFocus);model.windowFocusChanged(hasFocus)}
     override fun onStart(){super.onStart();BackgroundAlerts.foreground.value=true;model.resume()}
     override fun onStop(){if(!isChangingConfigurations) BackgroundAlerts.foreground.value=false;model.pause();super.onStop()}
+}
+
+internal const val DefaultAppZoom=100
+internal const val AppZoomStep=5
+internal val AppZoomRange=80..120
+internal val LocalUnzoomedDensity=staticCompositionLocalOf<Density?> {null}
+
+@Composable internal fun WithAppZoom(levels: Map<TabWidthClass,Int>,content: @Composable ()->Unit) {
+    val percent=levels[currentTabWidth().first] ?: DefaultAppZoom
+    val systemDensity=LocalDensity.current
+    val zoomDensity=remember(systemDensity,percent) {
+        if(percent==DefaultAppZoom) systemDensity
+        else Density(systemDensity.density*(percent.toFloat()/DefaultAppZoom),systemDensity.fontScale)
+    }
+    // Native terminal text keeps its Android font metrics. Only the Compose UI uses this density.
+    CompositionLocalProvider(LocalUnzoomedDensity provides systemDensity,LocalDensity provides zoomDensity,content=content)
 }
 
 @Composable internal fun RexTheme(dark: Boolean,theme: AppTheme,tintWithTheme: Boolean=false,content: @Composable ()->Unit) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -251,6 +252,7 @@ private fun <T> RexSegmentRow(
     keepScreenAwake: KeepScreenAwake=KeepScreenAwake.SYSTEM,onKeepScreenAwake: (KeepScreenAwake)->Unit={},onToolbar: ()->Unit={},onControlItems: ()->Unit={},onSshKeys: ()->Unit={},hazeState: dev.chrisbanes.haze.HazeState?=null,
     compactHeaderMode: CompactHeaderMode=CompactHeaderMode.NEVER,onCompactHeaderMode: (CompactHeaderMode)->Unit={},
     immersiveStatusBar: Boolean=false,onImmersiveStatusBar: (Boolean)->Unit={},
+    appZoomLevels: Map<TabWidthClass,Int> = emptyMap(),onAppZoom: (TabWidthClass,Int)->Unit={_,_->},
     toolbarSystemColors: Boolean=false,onToolbarSystemColors: (Boolean)->Unit={},
     hideKeyboardAfterSending: Boolean=false,onHideKeyboardAfterSending: (Boolean)->Unit={},
     separateSendAndNewline: Boolean=false,onSeparateSendAndNewline: (Boolean)->Unit={},
@@ -385,6 +387,7 @@ private fun <T> RexSegmentRow(
                         tintWithTheme=tintWithTheme,onTintWithTheme=onTintWithTheme,
                         compactHeaderMode=compactHeaderMode,onCompactHeaderMode=onCompactHeaderMode,
                         immersiveStatusBar=immersiveStatusBar,onImmersiveStatusBar=onImmersiveStatusBar,
+                        appZoomLevels=appZoomLevels,currentTabWidth=tabWidth.first,onAppZoom=onAppZoom,
                         preferGeneratedTitles=preferGeneratedTitles,onPreferGeneratedTitles=onPreferGeneratedTitles,
                         matchProgramBackgrounds=matchProgramBackgrounds,onMatchProgramBackgrounds=onMatchProgramBackgrounds,
                     )
@@ -553,6 +556,7 @@ private data class SettingsSearchEntry(
             SettingsSearchEntry("Theme & Color Scheme","Themes, light or dark mode","theme light dark color scheme",Color(0xFF3B82F6)) {onNavigate(SettingsPage.APPEARANCE)},
             SettingsSearchEntry("Tint with theme","Tint app surfaces with active terminal theme","tint theme surface appearance",Color(0xFF3B82F6)) {onNavigate(SettingsPage.APPEARANCE)},
             SettingsSearchEntry("Compact top bar & Immersive","Header density, status bar, generated titles","header compact immersive title generated",Color(0xFF3B82F6)) {onNavigate(SettingsPage.APPEARANCE)},
+            SettingsSearchEntry("App zoom","Scale interface size per window width","app zoom scale ui size density",Color(0xFF3B82F6)) {onNavigate(SettingsPage.APPEARANCE)},
             SettingsSearchEntry("Font & Text Size","Terminal text size by window width","font text size typography",Color(0xFFF59E0B),onFont),
             SettingsSearchEntry("Line height & Padding","Terminal line spacing and edge margins","line height padding margin spacing",Color(0xFFF59E0B)) {onNavigate(SettingsPage.TERMINAL)},
             SettingsSearchEntry("Cursor style & Shaders","Block, bar, underline, blink, comet/blaze trails","cursor style blink shader comet warp sweep blaze tapered rainbow",Color(0xFFF59E0B)) {onNavigate(SettingsPage.TERMINAL)},
@@ -678,6 +682,9 @@ private data class SettingsSearchEntry(
     onCompactHeaderMode: (CompactHeaderMode) -> Unit,
     immersiveStatusBar: Boolean,
     onImmersiveStatusBar: (Boolean) -> Unit,
+    appZoomLevels: Map<TabWidthClass,Int>,
+    currentTabWidth: TabWidthClass,
+    onAppZoom: (TabWidthClass,Int) -> Unit,
     preferGeneratedTitles: Boolean,
     onPreferGeneratedTitles: (Boolean) -> Unit,
     matchProgramBackgrounds: Boolean,
@@ -722,6 +729,60 @@ private data class SettingsSearchEntry(
             checked=tintWithTheme,
             onCheckedChange=onTintWithTheme,
         )
+    }
+    RexSettingsSection("Interface Scale") {
+        var editingProfile by rememberSaveable(currentTabWidth) {mutableStateOf(currentTabWidth)}
+        val percent=appZoomLevels[editingProfile] ?: DefaultAppZoom
+        Column(
+            Modifier.fillMaxWidth().testTag("App zoom").padding(horizontal=16.dp,vertical=12.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp),
+        ) {
+            Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text("App zoom",style=SettingsType.row,color=colors.onSurface)
+                Text("Scale bars and sheets per window width. This window uses ${currentTabWidth.title}.",style=SettingsType.detail,color=colors.onSurfaceVariant)
+            }
+            PreferenceSegments(TabWidthClass.entries,editingProfile,{it.title}) {editingProfile=it}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("$percent%",fontFamily=MonoUi,fontSize=14.sp,fontWeight=FontWeight.Medium,color=colors.onSurface)
+                val stepperShape=RoundedCornerShape(999.dp)
+                Row(
+                    Modifier
+                        .height(34.dp)
+                        .clip(stepperShape)
+                        .background(colors.onSurface.copy(alpha=if(dark) 0.12f else 0.07f))
+                        .border(0.5.dp,colors.outlineVariant.copy(alpha=0.3f),stepperShape),
+                    verticalAlignment=Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .width(42.dp)
+                            .clickable(enabled=percent>AppZoomRange.first,role=Role.Button,onClickLabel="Decrease app zoom") {
+                                onAppZoom(editingProfile,percent-AppZoomStep)
+                            }
+                            .semantics {contentDescription="Decrease app zoom"},
+                        contentAlignment=Alignment.Center,
+                    ) {
+                        Text("−",fontSize=18.sp,fontWeight=FontWeight.Medium,color=if(percent>AppZoomRange.first) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                    }
+                    Box(Modifier.width(0.5.dp).height(18.dp).background(colors.outlineVariant.copy(alpha=0.45f)))
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .width(42.dp)
+                            .clickable(enabled=percent<AppZoomRange.last,role=Role.Button,onClickLabel="Increase app zoom") {
+                                onAppZoom(editingProfile,percent+AppZoomStep)
+                            }
+                            .semantics {contentDescription="Increase app zoom"},
+                        contentAlignment=Alignment.Center,
+                    ) {
+                        Text("+",fontSize=18.sp,fontWeight=FontWeight.Medium,color=if(percent<AppZoomRange.last) colors.onSurface else colors.onSurfaceVariant.copy(alpha=0.4f))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick={onAppZoom(editingProfile,DefaultAppZoom)},enabled=percent!=DefaultAppZoom) {Text("Reset")}
+            }
+        }
     }
     RexSettingsSection("Chrome & Titles") {
         RexSegmentRow(

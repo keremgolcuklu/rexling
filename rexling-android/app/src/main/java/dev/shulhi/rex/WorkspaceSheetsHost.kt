@@ -199,6 +199,7 @@ internal fun WorkspaceSheetsHost(
             toolbarSystemColors = model.toolbarSystemColors, onToolbarSystemColors = model::changeToolbarSystemColors,
             compactHeaderMode = model.compactHeaderMode, onCompactHeaderMode = model::changeCompactHeaderMode,
             immersiveStatusBar = model.immersiveStatusBar, onImmersiveStatusBar = model::changeImmersiveStatusBar,
+            appZoomLevels = model.appZoomLevels, onAppZoom = model::changeAppZoom,
             terminalBellMode = model.terminalBellMode, onTerminalBellMode = model::changeTerminalBellMode,
             terminalBellSound = model.terminalBellSound, onTerminalBellSound = model::changeTerminalBellSound,
             floatingTabBar = model.floatingTabBar, onFloatingTabBar = model::changeFloatingTabBar,

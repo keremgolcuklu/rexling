@@ -171,6 +171,19 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         immersiveStatusBar=value
         preferences.edit {putBoolean("immersive_status_bar",value)}
     }
+    internal var appZoomLevels by mutableStateOf(TabWidthClass.entries.associateWith {profile->
+        val previous=preferences.getInt("app_zoom_percent",DefaultAppZoom)
+        preferences.getInt(appZoomKey(profile),previous).coerceIn(AppZoomRange)
+    })
+        private set
+    private fun appZoomKey(profile: TabWidthClass)="app_zoom_percent_${profile.name.lowercase()}"
+
+    internal fun changeAppZoom(profile: TabWidthClass,percent: Int) {
+        val zoom=percent.coerceIn(AppZoomRange)
+        if(appZoomLevels[profile]==zoom) return
+        appZoomLevels=appZoomLevels+(profile to zoom)
+        preferences.edit {putInt(appZoomKey(profile),zoom)}
+    }
     internal var fontSizes by mutableStateOf(TabWidthClass.entries.associateWith {profile->
         val key=fontSizeKey(profile)
         val previous=preferences.getInt(key,preferences.getInt("font_size",10))
