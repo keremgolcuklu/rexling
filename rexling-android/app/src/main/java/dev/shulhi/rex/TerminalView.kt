@@ -232,11 +232,15 @@ class TerminalView(context: Context) : View(context) {
     internal val keyboardFocus: TerminalKeyboardFocus? get() {
         val frame=screen ?: return null
         if(frame.scroll.below>0) return null
-        val row=inputCursorRow(frame)?.takeIf {it in 0 until frame.rows} ?: return null
+        val cursor=inputCursorRow(frame)?.takeIf {it in 0 until frame.rows}
+        if(cursor==null && !frame.alternateScreen && !frame.applicationScroll) return null
         val lastText=frame.lines.indexOfLast {cells->cells.any {cell->cell.width>0 && cell.text.any {it!='\u0000' && !it.isWhitespace()}}}
+        // A full-screen program can hide or park its cursor while filling the viewport.
+        // Pan to the last content row without treating it as a cursor or input target.
+        val row=cursor ?: lastText.takeIf {it>=0} ?: return null
         val bottom=insetTop+(row+1)*cellHeight+insetBottom
         return TerminalKeyboardFocus(insetTop+row*cellHeight,bottom,
-            max(bottom,insetTop+(lastText+1)*cellHeight+insetBottom))
+            max(bottom,insetTop+(lastText+1)*cellHeight+insetBottom),fullScreen=frame.alternateScreen)
     }
     private fun reportCursorViewport() {onKeyboardFocus?.invoke(keyboardFocus)}
     private var frameTraceToken: String?=null
